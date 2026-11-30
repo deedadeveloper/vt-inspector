@@ -23,6 +23,8 @@ CREATE TABLE IF NOT EXISTS scans (
   verdict TEXT NOT NULL DEFAULT 'pending' CHECK (verdict IN ('pending','malicious','suspicious','no_match','error')),
   severity TEXT NOT NULL DEFAULT 'unknown',
   error_message TEXT,
+  quarantine_key TEXT,
+  quarantined_at TEXT,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   started_at TEXT,
   completed_at TEXT
