@@ -1,0 +1,16 @@
+{
+  "name": "vt-inspector",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "build": "npm --prefix apps/dashboard install && npm --prefix apps/dashboard run build",
+    "dev:dashboard": "npm --prefix apps/dashboard run dev",
+    "dev:worker": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "db:migrations:local": "wrangler d1 migrations apply vt-inspector --local",
+    "db:migrations:remote": "wrangler d1 migrations apply vt-inspector --remote"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}
