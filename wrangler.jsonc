@@ -15,7 +15,7 @@
     {
       "binding": "DB",
       "database_name": "vt-inspector",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "aad9d0ee-19b8-4eed-abe9-4a7b09009dac",
       "migrations_dir": "cloudflare/migrations"
     }
   ],
@@ -49,7 +49,7 @@
   },
   "vars": {
     "MAX_UPLOAD_BYTES": "20971520",
-    "ALLOWED_ORIGIN": "https://YOUR-DASHBOARD-DOMAIN.example",
+    "ALLOWED_ORIGIN": "https://vt-inspector.derricksmith.dev",
     "CF_ACCESS_TEAM_DOMAIN": "YOUR_TEAM.cloudflareaccess.com",
     "CF_ACCESS_AUD": "YOUR_ACCESS_APPLICATION_AUD_TAG"
   }
