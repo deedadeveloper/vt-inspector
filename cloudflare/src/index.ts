@@ -242,7 +242,8 @@ function parseIOCImport(filename: string, content: string): Array<Record<string,
     }));
   }
   if (extension === "json" || extension === "stix") {
-    const parsed = JSON.parse(content) as Record<string, unknown> | Array<Record<string, unknown>>;
+    const parsed = JSON.parse(content) as unknown;
+    if (!parsed || typeof parsed !== "object") throw new BadRequest("IOC JSON must contain an object or array");
     const entries = Array.isArray(parsed)
       ? parsed
       : ("value" in parsed || "indicator" in parsed)
