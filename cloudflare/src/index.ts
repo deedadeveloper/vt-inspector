@@ -353,7 +353,7 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
       const severity = String(body.severity ?? "unknown").toLowerCase();
       if (!(severity in SEVERITY_RANK)) throw new BadRequest("Invalid severity");
       const result = await env.DB.prepare(
-        "INSERT INTO iocs (type,value,source,severity) VALUES (?,?,?,?) ON CONFLICT(type,value) DO UPDATE SET source=excluded.source,severity=excluded.severity"
+        "INSERT INTO iocs (type,value,source,severity) VALUES (?,?,?,?) ON CONFLICT(type,value) DO UPDATE SET source=excluded.source,severity=excluded.severity,updated_at=CURRENT_TIMESTAMP"
       ).bind(normalized.type, normalized.value, source, severity).run();
       const row = await env.DB.prepare("SELECT * FROM iocs WHERE type=? AND value=?").bind(normalized.type, normalized.value).first<{id:number}>();
       await env.DB.prepare("INSERT INTO audit_events (event_type,resource_type,resource_id,details_json) VALUES (?,?,?,?)").bind("ioc.upserted","ioc",String(row?.id ?? ""),JSON.stringify({ type: normalized.type })).run();
