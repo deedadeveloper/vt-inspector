@@ -3,6 +3,8 @@ import os
 
 import httpx
 
+from .iocs import normalize_ioc
+
 VT_BASE = os.getenv(
     "VT_API_BASE",
     "https://www.virustotal.com/api/v3"
@@ -25,6 +27,14 @@ class VirusTotalClient:
         ).decode("ascii").rstrip("=")
 
     async def lookup(self, kind, indicator):
+        kind = str(kind).lower()
+        if kind == "hash":
+            detected_kind, indicator = normalize_ioc(indicator, "auto")
+            if detected_kind not in ("md5", "sha1", "sha256"):
+                raise ValueError("VirusTotal file lookups require an MD5, SHA-1, or SHA-256 hash")
+        elif kind in ("md5", "sha1", "sha256", "url", "ip", "domain"):
+            _, indicator = normalize_ioc(indicator, kind)
+
         endpoints = {
             "hash": f"files/{indicator}",
             "md5": f"files/{indicator}",
