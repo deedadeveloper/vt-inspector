@@ -200,6 +200,11 @@ function severityRank(severity: string): number {
   return SEVERITY_RANK[severity] ?? 0;
 }
 
+function publicScan(scan: Record<string, unknown>): Record<string, unknown> {
+  const { object_key, quarantine_key, ...publicFields } = scan;
+  return { ...publicFields, quarantined: typeof quarantine_key === "string" };
+}
+
 async function getScan(db: D1Database, id: string): Promise<Record<string, unknown> | null> {
   return await db.prepare("SELECT * FROM scans WHERE id = ?").bind(id).first<Record<string, unknown>>();
 }
@@ -432,7 +437,7 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
       const requestedLimit = Number(url.searchParams.get("limit") ?? 25);
       if (!Number.isInteger(requestedLimit)) throw new BadRequest("Invalid scan history limit");
       const limit = Math.min(100, Math.max(1, requestedLimit));
-      const rows = await env.DB.prepare("SELECT id,filename,size_bytes,status,verdict,severity,created_at,completed_at FROM scans ORDER BY created_at DESC LIMIT ?")
+      const rows = await env.DB.prepare("SELECT id,filename,size_bytes,status,verdict,severity,quarantine_key IS NOT NULL AS quarantined,created_at,completed_at FROM scans ORDER BY created_at DESC LIMIT ?")
         .bind(limit).all();
       return json({ items: rows.results }, 200, cors);
     }
@@ -492,7 +497,7 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
           matches: JSON.parse(String(row.matches_json ?? "[]")),
           findings: JSON.parse(String(row.findings_json ?? "[]"))
         }));
-        return json({ scan, results: decoded }, 200, cors);
+        return json({ scan: publicScan(scan), results: decoded }, 200, cors);
       }
       const result = await env.DB.prepare("SELECT * FROM scan_results WHERE scan_id=?").bind(scanRoute[1]).first<Record<string, unknown>>();
       const decoded = result ? {
@@ -500,7 +505,7 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
         matches: JSON.parse(String(result.matches_json ?? "[]")),
         findings: JSON.parse(String(result.findings_json ?? "[]"))
       } : null;
-      return json({ ...scan, result: decoded }, 200, cors);
+      return json({ ...publicScan(scan), result: decoded }, 200, cors);
     }
 
     if (path === "/intelligence/virustotal" && request.method === "POST") {
