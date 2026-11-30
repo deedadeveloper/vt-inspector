@@ -50,7 +50,8 @@
   "vars": {
     "MAX_UPLOAD_BYTES": "20971520",
     "ALLOWED_ORIGIN": "https://vt-inspector.derricksmith.dev",
-    "CF_ACCESS_TEAM_DOMAIN": "YOUR_TEAM.cloudflareaccess.com",
-    "CF_ACCESS_AUD": "YOUR_ACCESS_APPLICATION_AUD_TAG"
+    "CF_ACCESS_TEAM_DOMAIN": "square-tooth-0e7e.cloudflareaccess.com",
+    "CF_ACCESS_AUD": "cb38f87f275a8663f846b6775e5baaf1b412ce95b125592ca145c30cf6da83e4"
   }
 }
+  
