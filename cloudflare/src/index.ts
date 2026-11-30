@@ -148,6 +148,48 @@ async function digestHex(algorithm: "SHA-1" | "SHA-256", bytes: ArrayBuffer): Pr
   return [...new Uint8Array(digest)].map(value => value.toString(16).padStart(2, "0")).join("");
 }
 
+function inspectBytes(bytes: Uint8Array, filename: string): { fileType: string; entropy: number; findings: Array<{code:string;severity:string;detail:string}> } {
+  const starts = (...values: number[]) => values.every((value, index) => bytes[index] === value);
+  const ascii = new TextDecoder("utf-8", { fatal: false }).decode(bytes.subarray(0, Math.min(bytes.length, 512))).trimStart().toLowerCase();
+  let fileType = "unknown";
+  if (starts(0x4d,0x5a)) fileType = "pe";
+  else if (starts(0x7f,0x45,0x4c,0x46)) fileType = "elf";
+  else if (starts(0xcf,0xfa,0xed,0xfe) || starts(0xfe,0xed,0xfa,0xcf) || starts(0xca,0xfe,0xba,0xbe)) fileType = "mach-o";
+  else if (ascii.startsWith("%pdf-")) fileType = "pdf";
+  else if (starts(0x50,0x4b,0x03,0x04) || starts(0x50,0x4b,0x05,0x06)) fileType = "zip";
+  else if (starts(0x1f,0x8b)) fileType = "gzip";
+  else if (starts(0x37,0x7a,0xbc,0xaf,0x27,0x1c)) fileType = "7z";
+  else if (starts(0x52,0x61,0x72,0x21,0x1a,0x07)) fileType = "rar";
+  else if (starts(0xd0,0xcf,0x11,0xe0,0xa1,0xb1,0x1a,0xe1)) fileType = "ole";
+  else if (starts(0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a)) fileType = "png";
+  else if (starts(0xff,0xd8,0xff)) fileType = "jpeg";
+  else if (ascii.startsWith("gif87a") || ascii.startsWith("gif89a")) fileType = "gif";
+  else if (ascii.startsWith("#!")) fileType = "script";
+  else if (ascii.startsWith("<!doctype html") || ascii.startsWith("<html")) fileType = "html";
+
+  const counts = new Uint32Array(256);
+  for (const byte of bytes) counts[byte]++;
+  let entropy = 0;
+  if (bytes.length) {
+    for (const count of counts) {
+      if (!count) continue;
+      const probability = count / bytes.length;
+      entropy -= probability * Math.log2(probability);
+    }
+  }
+  const findings: Array<{code:string;severity:string;detail:string}> = [];
+  if (["pe","elf","mach-o"].includes(fileType)) findings.push({ code:"executable_format", severity:"low", detail:`File signature identifies a ${fileType} executable format.` });
+  if (entropy >= 7.2 && bytes.length >= 4096) findings.push({ code:"high_entropy", severity:"medium", detail:"High byte entropy may indicate compression, encryption, or packing; it is not proof of malware." });
+  const extension = filename.includes(".") ? filename.split(".").pop()!.toLowerCase() : "";
+  const expected: Record<string,string[]> = { exe:["pe"],dll:["pe"],sys:["pe"],scr:["pe"],pdf:["pdf"],zip:["zip"],gz:["gzip"],png:["png"],jpg:["jpeg"],jpeg:["jpeg"],gif:["gif"],elf:["elf"] };
+  if (expected[extension] && !expected[extension].includes(fileType)) findings.push({ code:"extension_mismatch", severity:"high", detail:`The .${extension} extension does not match the detected ${fileType} file signature.` });
+  return { fileType, entropy: Number(entropy.toFixed(4)), findings };
+}
+
+function severityRank(severity: string): number {
+  return SEVERITY_RANK[severity] ?? 0;
+}
+
 async function getScan(db: D1Database, id: string): Promise<Record<string, unknown> | null> {
   return await db.prepare("SELECT * FROM scans WHERE id = ?").bind(id).first<Record<string, unknown>>();
 }
@@ -312,17 +354,22 @@ async function processScan(message: ScanMessage, env: Env): Promise<void> {
   const bytes = await object.arrayBuffer();
   const [sha1, sha256] = await Promise.all([digestHex("SHA-1", bytes), digestHex("SHA-256", bytes)]);
   const filename = String(scan.filename ?? "").toLowerCase();
+  const inspection = inspectBytes(new Uint8Array(bytes), filename);
   const matches = await env.DB.prepare(
     "SELECT * FROM iocs WHERE (type='sha1' AND value=?) OR (type='sha256' AND value=?) OR (type='filename' AND value=?)"
   ).bind(sha1, sha256, filename).all<IOCRecord>();
-  const verdict = matches.results.length ? "malicious" : "no_match";
-  const severity = highestSeverity(matches.results);
+  const verdict = matches.results.length ? "malicious" : inspection.findings.some(item => item.severity === "high" || item.severity === "medium") ? "suspicious" : "no_match";
+  const candidates = [...matches.results.map(item => item.severity), ...inspection.findings.map(item => item.severity)];
+  const severity = candidates.reduce((best, item) => severityRank(item) > severityRank(best) ? item : best, "unknown");
+  const current = await getScan(env.DB, message.scanId);
+  if (!current || current.status === "deleted") return;
   await env.DB.batch([
-    env.DB.prepare("INSERT OR REPLACE INTO scan_results (scan_id,sha1,sha256,matches_json,files_scanned,detections) VALUES (?,?,?,?,1,?)")
-      .bind(message.scanId, sha1, sha256, JSON.stringify(matches.results), matches.results.length),
+    env.DB.prepare("INSERT OR REPLACE INTO scan_results (scan_id,sha1,sha256,file_type,entropy,matches_json,findings_json,files_scanned,detections) VALUES (?,?,?,?,?,?,?,?,?)")
+      .bind(message.scanId, sha1, sha256, inspection.fileType, inspection.entropy, JSON.stringify(matches.results), JSON.stringify(inspection.findings), 1, matches.results.length),
     env.DB.prepare("UPDATE scans SET status='completed',verdict=?,severity=?,completed_at=CURRENT_TIMESTAMP,error_message=NULL WHERE id=?")
       .bind(verdict, severity, message.scanId)
   ]);
+  await env.FILES.delete(message.objectKey).catch(() => undefined);
 }
 
 export default {
