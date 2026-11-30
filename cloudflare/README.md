@@ -42,19 +42,17 @@ A result of `no_match` means no match in this application's current IOC database
 
 ## Cloudflare resources
 
-Create these resources in the Cloudflare dashboard and bind them using the names in `wrangler.jsonc`:
+Provision the resources in the Cloudflare dashboard before the first production deploy:
 
-1. D1 database named `vt-inspector`; copy its database ID into `wrangler.jsonc`.
-2. R2 bucket named `vt-inspector-files`.
-3. Queue named `vt-inspector-scans`.
-4. Configure a Cloudflare Access self-hosted application for the dashboard hostname and set Worker variables `CF_ACCESS_TEAM_DOMAIN` and `CF_ACCESS_AUD` to validate its JWTs.
-5. Optional Worker secret `API_TOKEN` containing a long, randomly generated service token for non-browser API clients.
-6. Optional Worker secret `VT_API_KEY` for explicit VirusTotal lookups.
-7. Create the dead-letter queue `vt-inspector-scan-dead-letter` for jobs that exhaust retries.
+1. **D1:** create a database named `vt-inspector`. Copy its database ID into the `database_id` field in the root `wrangler.jsonc`.
+2. **D1 schema:** open the new database's SQL Console and execute the contents of `cloudflare/migrations/0001_init.sql`. The API is not ready until these tables exist.
+3. **R2:** create a private bucket named `vt-inspector-files`. Do not enable public access.
+4. **Queues:** create `vt-inspector-scans`. The configured dead-letter queue is `vt-inspector-scan-dead-letter`; Wrangler can create it from the consumer configuration, or create it in the dashboard.
+5. **Cloudflare Access:** create a self-hosted application protecting the dashboard hostname. Copy its team domain and application AUD tag into `CF_ACCESS_TEAM_DOMAIN` and `CF_ACCESS_AUD` in `wrangler.jsonc`.
+6. **Dashboard origin:** replace the `ALLOWED_ORIGIN` placeholder in `wrangler.jsonc` with the exact HTTPS dashboard origin.
+7. **Worker secrets:** add optional `API_TOKEN` for service/API clients and `VT_API_KEY` for explicit VirusTotal lookups. These are secrets, not ordinary variables.
 
-Apply the checked-in D1 migration before using the API. The migration is in `cloudflare/migrations/0001_init.sql`.
-
-For a browser dashboard, configure `ALLOWED_ORIGIN` to the exact deployed origin instead of `*`. Keep `API_TOKEN` and `VT_API_KEY` as Worker secrets; never put them in Vite variables or frontend bundles.
+Keep `API_TOKEN` and `VT_API_KEY` out of frontend code and Vite variables. Cloudflare Access is the recommended browser authentication path.
 
 ## Connect the Git repository to Workers Builds
 
