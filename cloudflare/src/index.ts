@@ -201,8 +201,11 @@ function severityRank(severity: string): number {
 }
 
 function publicScan(scan: Record<string, unknown>): Record<string, unknown> {
-  const { object_key, quarantine_key, ...publicFields } = scan;
-  return { ...publicFields, quarantined: typeof quarantine_key === "string" };
+  const publicFields = { ...scan };
+  const quarantined = typeof publicFields.quarantine_key === "string";
+  delete publicFields.object_key;
+  delete publicFields.quarantine_key;
+  return { ...publicFields, quarantined };
 }
 
 async function getScan(db: D1Database, id: string): Promise<Record<string, unknown> | null> {
