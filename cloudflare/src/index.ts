@@ -211,6 +211,14 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
   if (!await authorized(request, env)) return json({ error: "Unauthorized" }, 401, cors);
 
   try {
+    if (path === "/audit" && request.method === "GET") {
+      const requestedLimit = Number(url.searchParams.get("limit") ?? 50);
+      if (!Number.isInteger(requestedLimit)) throw new BadRequest("Invalid audit limit");
+      const limit = Math.min(200, Math.max(1, requestedLimit));
+      const rows = await env.DB.prepare("SELECT * FROM audit_events ORDER BY created_at DESC LIMIT ?").bind(limit).all();
+      return json({ items: rows.results }, 200, cors);
+    }
+
     if (path === "/stats" && request.method === "GET") {
       const [iocs, scans, detections, pending] = await Promise.all([
         env.DB.prepare("SELECT COUNT(*) AS count FROM iocs").first<{count:number}>(),
@@ -317,11 +325,21 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
       const scan = await getScan(env.DB, scanRoute[1]);
       if (!scan) return json({ error: "Scan not found" }, 404, cors);
       if (scanRoute[2] === "report") {
-        const results = await env.DB.prepare("SELECT * FROM scan_results WHERE scan_id=?").bind(scanRoute[1]).all();
-        return json({ scan, results: results.results }, 200, cors);
+        const results = await env.DB.prepare("SELECT * FROM scan_results WHERE scan_id=?").bind(scanRoute[1]).all<Record<string, unknown>>();
+        const decoded = results.results.map(row => ({
+          ...row,
+          matches: JSON.parse(String(row.matches_json ?? "[]")),
+          findings: JSON.parse(String(row.findings_json ?? "[]"))
+        }));
+        return json({ scan, results: decoded }, 200, cors);
       }
-      const result = await env.DB.prepare("SELECT * FROM scan_results WHERE scan_id=?").bind(scanRoute[1]).first();
-      return json({ ...scan, result }, 200, cors);
+      const result = await env.DB.prepare("SELECT * FROM scan_results WHERE scan_id=?").bind(scanRoute[1]).first<Record<string, unknown>>();
+      const decoded = result ? {
+        ...result,
+        matches: JSON.parse(String(result.matches_json ?? "[]")),
+        findings: JSON.parse(String(result.findings_json ?? "[]"))
+      } : null;
+      return json({ ...scan, result: decoded }, 200, cors);
     }
 
     if (path === "/intelligence/virustotal" && request.method === "POST") {
