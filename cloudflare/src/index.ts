@@ -547,7 +547,15 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
         if (!validHash) throw new BadRequest("Invalid file hash");
         endpoint = `files/${hash}`;
       }
-      const response = await fetch(`https://www.virustotal.com/api/v3/${endpoint}`, { headers: { "x-apikey": env.VT_API_KEY } });
+      let response: Response;
+      try {
+        response = await fetch(`https://www.virustotal.com/api/v3/${endpoint}`, {
+          headers: { "x-apikey": env.VT_API_KEY },
+          signal: AbortSignal.timeout(10000)
+        });
+      } catch {
+        return json({ error: "VirusTotal request failed or timed out" }, 502, cors);
+      }
       if (response.status === 404) return json({ error: "Indicator not found by VirusTotal" }, 404, cors);
       if (response.status === 429) return json({ error: "VirusTotal rate limit exceeded" }, 429, cors);
       if (response.status === 401 || response.status === 403) return json({ error: "VirusTotal rejected the configured API key or access" }, 502, cors);
