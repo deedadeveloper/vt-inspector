@@ -106,7 +106,8 @@ function normalizeIOC(raw: string, requestedType = "auto"): { type: string; valu
     if (/^https?:\/\//i.test(value)) return normalizeIOC(value, "url");
     if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) return normalizeIOC(value, "email");
     if (/^[\d.]+$/.test(value) || value.includes(":")) return normalizeIOC(value, "ip");
-    if (/^[a-z\d.-]+$/i.test(value) && value.includes(".")) return normalizeIOC(value, "domain");
+    const knownFileExtension = new Set(["exe","dll","sys","scr","com","bat","cmd","ps1","vbs","js","jse","hta","msi","jar","py","sh","bin","elf","pdf","doc","docx","xls","xlsx","ppt","pptx","zip","7z","rar","gz","tar","png","jpg","jpeg","gif","txt"]);
+    if (/^[a-z\\d.-]+$/i.test(value) && value.includes(".") && !knownFileExtension.has(value.split(".").pop()!.toLowerCase())) return normalizeIOC(value, "domain");
     return normalizeIOC(value, "filename");
   }
   if (hashes[type]) {
@@ -364,7 +365,7 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
       else if (kind === "domain") endpoint = `domains/${encodeURIComponent(indicator)}`;
       else {
         const hash = indicator.toLowerCase();
-        if (!/^[a-f\d]{32,64}$/.test(hash)) throw new BadRequest("Invalid file hash");
+        if (!/^(?:[a-f\\d]{32}|[a-f\\d]{40}|[a-f\\d]{64})$/.test(hash)) throw new BadRequest("Invalid file hash");
         endpoint = `files/${hash}`;
       }
       const response = await fetch(`https://www.virustotal.com/api/v3/${endpoint}`, { headers: { "x-apikey": env.VT_API_KEY } });
