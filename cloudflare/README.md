@@ -68,7 +68,7 @@ The build command compiles the existing React dashboard into `apps/dashboard/dis
 
 - Scan uploads default to a 20 MiB maximum and are configurable with `MAX_UPLOAD_BYTES`. IOC feed files are limited to 5 MiB.
 - Uploads are stored in a private R2 bucket; there is no public object URL.
-- Malicious and suspicious files are quarantined and require an authenticated download or purge action.
+- Malicious and suspicious files are quarantined and require an authenticated download or purge action; quarantine objects remain until purged.
 - Uploaded bytes are processed by the scan queue and are not forwarded to VirusTotal.
 - VirusTotal lookups are explicit and may disclose the queried indicator to VirusTotal.
 - Use a unique API token for each deployment and rotate it if exposed.
@@ -76,4 +76,4 @@ The build command compiles the existing React dashboard into `apps/dashboard/dis
 
 ## Current scope and known boundaries
 
-This Cloudflare service provides IOC management, asynchronous uploaded-file hashing, local IOC matching, scan history, reports, and optional VirusTotal lookups. It does not inspect a remote user's local disk, execute files, provide behavioral sandboxing, run YARA, unpack archives, or perform antivirus-grade detection. Those capabilities require additional engines and/or a trusted local agent. The Python scanner is the local-filesystem component.
+This Cloudflare service provides IOC management and feed ingestion, asynchronous uploaded-file hashing and static inspection, local IOC matching, private quarantine, scan history, reports, audit events, and optional VirusTotal lookups. It does not inspect a remote user's local disk, execute files, provide behavioral sandboxing, run YARA, unpack archives, or perform antivirus-grade detection. Those capabilities require additional engines and/or a trusted local agent. The Python scanner is the local-filesystem component.
