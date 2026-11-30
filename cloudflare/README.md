@@ -19,8 +19,10 @@ All routes below are under `/api/v1`. Except health, requests require a valid Cl
 | Method | Route | Purpose |
 |---|---|---|
 | GET | `/health` | Public service health and IOC count |
-| GET | `/stats` | Dashboard counters |\n| GET | `/audit` | Recent IOC and scan audit events |
-| GET | `/iocs` | List/filter indicators |\n| GET | `/iocs/lookup` | Match a normalized indicator |
+| GET | `/stats` | Dashboard counters |
+| GET | `/audit` | Recent IOC and scan audit events |
+| GET | `/iocs` | List/filter indicators |
+| GET | `/iocs/lookup` | Match a normalized indicator |
 | POST | `/iocs` | Add or update one indicator |
 | POST | `/iocs/import` | Import 1–1000 indicators from JSON, STIX JSON, CSV, or text (multipart `file` or JSON body) |
 | DELETE | `/iocs/:id` | Delete an indicator |
@@ -28,7 +30,10 @@ All routes below are under `/api/v1`. Except health, requests require a valid Cl
 | GET | `/scans` | Recent scan history |
 | GET | `/scans/:id` | Scan detail and result |
 | GET | `/scans/:id/report` | Scan report and indicator matches |
-| DELETE | `/scans/:id` | Delete scan metadata and any associated private objects |\n| GET | `/quarantine` | List malicious and suspicious files held privately |\n| GET | `/quarantine/:id/download` | Download a quarantined object after authenticated review |\n| DELETE | `/quarantine/:id` | Permanently purge a quarantined object |
+| DELETE | `/scans/:id` | Delete scan metadata and any associated private objects |
+| GET | `/quarantine` | List malicious and suspicious files held privately |
+| GET | `/quarantine/:id/download` | Download a quarantined object after authenticated review |
+| DELETE | `/quarantine/:id` | Permanently purge a quarantined object |
 | POST | `/intelligence/virustotal` | Explicit VirusTotal lookup |
 
 Cloud scans calculate SHA-1 and SHA-256, identify common file signatures, estimate Shannon entropy, flag extension/signature mismatches, and match hashes plus filename indicators against D1. Uploads with a `malicious` or `suspicious` verdict are moved to a private R2 quarantine for review. Other uploaded objects are deleted after successful analysis. Quarantine objects remain until explicitly purged. MD5 indicators remain importable and are matched by the local Python engine; the Workers Web Crypto runtime does not expose MD5 as a supported digest algorithm.
@@ -64,7 +69,8 @@ The build command compiles the existing React dashboard into `apps/dashboard/dis
 ## Upload and privacy controls
 
 - Scan uploads default to a 20 MiB maximum and are configurable with `MAX_UPLOAD_BYTES`. IOC feed files are limited to 5 MiB.
-- Uploads are stored in a private R2 bucket; there is no public object URL.\n- Malicious and suspicious files are quarantined and require an authenticated download or purge action.
+- Uploads are stored in a private R2 bucket; there is no public object URL.
+- Malicious and suspicious files are quarantined and require an authenticated download or purge action.
 - Uploaded bytes are processed by the scan queue and are not forwarded to VirusTotal.
 - VirusTotal lookups are explicit and may disclose the queried indicator to VirusTotal.
 - Use a unique API token for each deployment and rotate it if exposed.
