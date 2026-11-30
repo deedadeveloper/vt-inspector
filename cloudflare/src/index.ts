@@ -313,10 +313,13 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
       const bytes = await file.arrayBuffer();
       await env.FILES.put(objectKey, bytes, { httpMetadata: { contentType: "application/octet-stream" } });
       try {
-        await env.DB.prepare("INSERT INTO scans (id,filename,object_key,size_bytes,status,verdict) VALUES (?,?,?,?,?,?)")
-          .bind(scanId, safeName, objectKey, file.size, "queued", "pending").run();
+        await env.DB.batch([
+          env.DB.prepare("INSERT INTO scans (id,filename,object_key,size_bytes,status,verdict) VALUES (?,?,?,?,?,?)")
+            .bind(scanId, safeName, objectKey, file.size, "queued", "pending"),
+          env.DB.prepare("INSERT INTO audit_events (event_type,resource_type,resource_id,details_json) VALUES (?,?,?,?)")
+            .bind("scan.queued","scan",scanId,JSON.stringify({ filename: safeName, size_bytes: file.size }))
+        ]);
         await env.SCAN_QUEUE.send({ scanId, objectKey });
-        await env.DB.prepare("INSERT INTO audit_events (event_type,resource_type,resource_id,details_json) VALUES (?,?,?,?)").bind("scan.queued","scan",scanId,JSON.stringify({ filename: safeName, size_bytes: file.size })).run();
       } catch (error) {
         await env.FILES.delete(objectKey);
         await env.DB.prepare("UPDATE scans SET status='failed',error_message=? WHERE id=?").bind("Unable to queue scan", scanId).run().catch(() => undefined);
