@@ -10,7 +10,7 @@ This is the Cloudflare-native application backend. It is intentionally separate 
 - **Queues:** asynchronous file-analysis jobs.
 - **VirusTotal:** optional, explicit indicator enrichment. File bytes are never sent to VirusTotal.
 
-The Python engine remains the local scanning companion for files and directories on a user's own device. Cloud scans analyze files explicitly uploaded by the user.
+The Python engine remains the local scanning companion for files and directories on a user's own device. Cloud scans analyze files explicitly uploaded by the user. The full request/response contract is in [docs/API.md](../docs/API.md).
 
 ## API
 
