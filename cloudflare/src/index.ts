@@ -517,19 +517,27 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
       if (!env.VT_API_KEY) return json({ error: "VirusTotal integration is not configured" }, 503, cors);
       const body = await request.json() as { type?: string; indicator?: string };
       if (!body || typeof body !== "object" || Array.isArray(body)) throw new BadRequest("VirusTotal lookup requires a JSON object");
-      const kind = String(body.type ?? "");
-      const indicator = String(body.indicator ?? "").trim();
-      if (!indicator || !["hash","sha256","sha1","md5","url","ip","domain"].includes(kind)) throw new BadRequest("Supported lookup types: hash, sha256, sha1, md5, url, ip, domain");
+      const kind = String(body.type ?? "").toLowerCase();
+      let indicator = String(body.indicator ?? "").trim();
+      if (!indicator || indicator.length > 4096 || !["hash","sha256","sha1","md5","url","ip","domain"].includes(kind)) throw new BadRequest("Supported lookup types: hash, sha256, sha1, md5, url, ip, domain");
       let endpoint: string;
       if (kind === "url") {
+        indicator = normalizeIOC(indicator, "url").value;
         const bytes = new TextEncoder().encode(indicator);
         const encoded = btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
         endpoint = `urls/${encoded}`;
-      } else if (kind === "ip") endpoint = `ip_addresses/${encodeURIComponent(indicator)}`;
-      else if (kind === "domain") endpoint = `domains/${encodeURIComponent(indicator)}`;
+      } else if (kind === "ip") {
+        indicator = normalizeIOC(indicator, "ip").value;
+        endpoint = `ip_addresses/${encodeURIComponent(indicator)}`;
+      } else if (kind === "domain") {
+        indicator = normalizeIOC(indicator, "domain").value;
+        endpoint = `domains/${encodeURIComponent(indicator)}`;
+      }
       else {
         const hash = indicator.toLowerCase();
-        const validHash = kind === "md5"
+        const validHash = kind === "hash"
+          ? /^(?:[a-f\\d]{32}|[a-f\\d]{40}|[a-f\\d]{64})$/.test(hash)
+          : kind === "md5"
           ? /^[a-f\d]{32}$/.test(hash)
           : kind === "sha1"
             ? /^[a-f\d]{40}$/.test(hash)
