@@ -259,7 +259,7 @@ function parseIOCImport(filename: string, content: string): Array<Record<string,
       ? parsed
       : ("value" in object || "indicator" in object)
         ? [object]
-        : (object.indicators ?? object.objects ?? []);
+        : (object.indicators ?? object.objects ?? object.items ?? []);
     if (!Array.isArray(entries)) throw new BadRequest("JSON indicators or STIX objects must be an array");
     return entries.filter(item => item && typeof item === "object").map(item => {
       const record = item as Record<string, unknown>;
