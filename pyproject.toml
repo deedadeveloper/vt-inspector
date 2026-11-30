@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "vt-inspector"
 version = "0.1.0"
-description = "Cross-platform IOC-driven security intelligence scanner"
+description = "Cross-platform graphical security intelligence and local file scanning platform"
 requires-python = ">=3.10"
 dependencies = [
     "fastapi>=0.115",
@@ -16,9 +16,6 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "pytest-asyncio>=0.24"]
-
-[project.scripts]
-vtinspect = "vt_inspector.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
