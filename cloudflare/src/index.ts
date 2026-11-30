@@ -135,7 +135,7 @@ function normalizeIOC(raw: string, requestedType = "auto"): { type: string; valu
       try { new URL(`http://[${value}]/`); ipv6 = true; } catch { ipv6 = false; }
     }
     if (!ipv4 && !ipv6) throw new BadRequest("Invalid IP address");
-    return { type, value: value.toLowerCase() };
+    return { type, value: ipv4 ? parts.map(Number).join(".") : value.toLowerCase() };
   }
   if (type === "email") {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) throw new BadRequest("Invalid email address");
@@ -394,6 +394,7 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unexpected server error";
     const status = error instanceof BadRequest || error instanceof SyntaxError ? 400 : 500;
+    if (status === 500) console.error("VT Inspector API request failed", error);
     return json({ error: status === 500 ? "Internal server error" : message }, status, cors);
   }
 }
@@ -430,8 +431,8 @@ export default {
     try {
       return await handleRequest(request, env);
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Unexpected server error";
-      return json({ error: message }, 500);
+      console.error("VT Inspector Worker request failed", error);
+      return json({ error: "Internal server error" }, 500);
     }
   },
   async queue(batch: MessageBatch<ScanMessage>, env: Env): Promise<void> {
@@ -446,7 +447,8 @@ export default {
       try {
         await processScan(message.body, env);
         message.ack();
-      } catch {
+      } catch (error) {
+        console.error("VT Inspector scan job failed", message.body.scanId, error);
         message.retry();
       }
     }
