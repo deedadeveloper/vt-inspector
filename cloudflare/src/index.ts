@@ -3,7 +3,9 @@ export interface Env {
   FILES: R2Bucket;
   SCAN_QUEUE: Queue<ScanMessage>;
   ASSETS?: Fetcher;
-  API_TOKEN: string;
+  API_TOKEN?: string;
+  CF_ACCESS_TEAM_DOMAIN?: string;
+  CF_ACCESS_AUD?: string;
   VT_API_KEY?: string;
   ALLOWED_ORIGIN?: string;
   MAX_UPLOAD_BYTES?: string;
@@ -57,11 +59,35 @@ function corsHeaders(request: Request, env: Env): Headers {
   return headers;
 }
 
-function authorized(request: Request, env: Env): boolean {
-  if (!env.API_TOKEN) return false;
-  const header = request.headers.get("Authorization") ?? "";
-  if (!header.startsWith("Bearer ")) return false;
-  return safeEqual(header.slice(7), env.API_TOKEN);
+async function authorized(request: Request, env: Env): Promise<boolean> {
+  const bearer = request.headers.get("Authorization") ?? "";
+  if (env.API_TOKEN && bearer.startsWith("Bearer ") && safeEqual(bearer.slice(7), env.API_TOKEN)) return true;
+
+  const assertion = request.headers.get("Cf-Access-Jwt-Assertion");
+  if (!assertion || !env.CF_ACCESS_TEAM_DOMAIN || !env.CF_ACCESS_AUD) return false;
+  const parts = assertion.split(".");
+  if (parts.length !== 3) return false;
+  try {
+    const decode = (part: string) => JSON.parse(atob(part.replace(/-/g, "+").replace(/_/g, "/"))) as Record<string, unknown>;
+    const header = decode(parts[0]);
+    const claims = decode(parts[1]);
+    const issuer = `https://${env.CF_ACCESS_TEAM_DOMAIN.replace(/^https?:\\/\\//, "").replace(/\\/$/, "")}`;
+    const audiences = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
+    const now = Math.floor(Date.now() / 1000);
+    if (header.alg !== "RS256" || claims.iss !== issuer || !audiences.includes(env.CF_ACCESS_AUD)) return false;
+    if (typeof claims.exp !== "number" || claims.exp <= now || (typeof claims.nbf === "number" && claims.nbf > now)) return false;
+    const keysResponse = await fetch(`${issuer}/cdn-cgi/access/certs`);
+    if (!keysResponse.ok) return false;
+    const keySet = await keysResponse.json() as { keys?: JsonWebKey[] };
+    const jwk = keySet.keys?.find(key => (key as JsonWebKey & { kid?: string }).kid === header.kid);
+    if (!jwk) return false;
+    const publicKey = await crypto.subtle.importKey("jwk", jwk, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
+    const signature = Uint8Array.from(atob(parts[2].replace(/-/g, "+").replace(/_/g, "/")), char => char.charCodeAt(0));
+    const signingInput = new TextEncoder().encode(`${parts[0]}.${parts[1]}`);
+    return await crypto.subtle.verify("RSASSA-PKCS1-v1_5", publicKey, signature, signingInput);
+  } catch {
+    return false;
+  }
 }
 
 function normalizeIOC(raw: string, requestedType = "auto"): { type: string; value: string } {
@@ -137,7 +163,7 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
     return json({ status: "ok", service: "VT Inspector Cloud API", version: "1.0.0", ioc_count: result?.count ?? 0 }, 200, cors);
   }
   if (!url.pathname.startsWith(API_PREFIX)) return env.ASSETS ? env.ASSETS.fetch(request) : json({ error: "Not found" }, 404, cors);
-  if (!authorized(request, env)) return json({ error: "Unauthorized" }, 401, cors);
+  if (!await authorized(request, env)) return json({ error: "Unauthorized" }, 401, cors);
 
   try {
     if (path === "/stats" && request.method === "GET") {
