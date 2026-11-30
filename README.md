@@ -43,7 +43,7 @@ npm install
 npm run dev
 ```
 
-Set `VITE_API_URL` to the backend URL when it differs from `http://localhost:8000`.
+For local Python API development, set `VITE_API_URL=http://localhost:8000` in the dashboard environment. The deployed Cloudflare dashboard uses the same-origin `/api/v1` API by default.
 
 ## Cloudflare deployment\n\nThe repository includes a Cloudflare Workers backend in `cloudflare/`, a D1 migration, R2 and Queue bindings, and a Workers Static Assets configuration for the React dashboard. See [Cloudflare deployment instructions](cloudflare/README.md) before connecting the repository to Workers Builds. The Worker API uses Cloudflare Access JWT validation for browser sessions; service clients may use a Worker secret.\n\n## VirusTotal configuration
 
