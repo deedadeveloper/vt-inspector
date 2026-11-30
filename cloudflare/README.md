@@ -14,7 +14,7 @@ The Python engine remains the local scanning companion for files and directories
 
 ## API
 
-All routes below are under `/api/v1`. Except health, requests require `Authorization: Bearer <API_TOKEN>`.
+All routes below are under `/api/v1`. Except health, requests require a valid Cloudflare Access JWT (recommended for browser users) or `Authorization: Bearer <API_TOKEN>` (service/API clients).
 
 | Method | Route | Purpose |
 |---|---|---|
@@ -28,9 +28,10 @@ All routes below are under `/api/v1`. Except health, requests require `Authoriza
 | GET | `/scans` | Recent scan history |
 | GET | `/scans/:id` | Scan detail and result |
 | GET | `/scans/:id/report` | Scan report and indicator matches |
+| DELETE | `/scans/:id` | Delete scan metadata and its private uploaded object |
 | POST | `/intelligence/virustotal` | Explicit VirusTotal lookup |
 
-Cloud scans calculate SHA-1 and SHA-256 and match those hashes plus filename indicators against D1. MD5 indicators remain importable and are matched by the local Python engine; the Workers Web Crypto runtime does not expose MD5 as a supported digest algorithm.
+Cloud scans calculate SHA-1 and SHA-256, identify common file signatures, estimate Shannon entropy, flag extension/signature mismatches, and match hashes plus filename indicators against D1. MD5 indicators remain importable and are matched by the local Python engine; the Workers Web Crypto runtime does not expose MD5 as a supported digest algorithm.
 
 A result of `no_match` means no match in this application's current IOC database. It is not a clean bill of health and must not be presented as proof that a file is safe.
 
@@ -41,8 +42,10 @@ Create these resources in the Cloudflare dashboard and bind them using the names
 1. D1 database named `vt-inspector`; copy its database ID into `wrangler.jsonc`.
 2. R2 bucket named `vt-inspector-files`.
 3. Queue named `vt-inspector-scans`.
-4. Worker secret `API_TOKEN` containing a long, randomly generated API token.
-5. Optional Worker secret `VT_API_KEY` for explicit VirusTotal lookups.
+4. Configure a Cloudflare Access self-hosted application for the dashboard hostname and set Worker variables `CF_ACCESS_TEAM_DOMAIN` and `CF_ACCESS_AUD` to validate its JWTs.
+5. Optional Worker secret `API_TOKEN` containing a long, randomly generated service token for non-browser API clients.
+6. Optional Worker secret `VT_API_KEY` for explicit VirusTotal lookups.
+7. Create the dead-letter queue `vt-inspector-scan-dead-letter` for jobs that exhaust retries.
 
 Apply the checked-in D1 migration before using the API. The migration is in `cloudflare/migrations/0001_init.sql`.
 
