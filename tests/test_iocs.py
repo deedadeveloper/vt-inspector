@@ -28,6 +28,10 @@ def test_file_name_is_not_misclassified_as_domain():
     assert normalize_ioc("invoice.exe") == ("filename", "invoice.exe")
 
 
+def test_com_filename_can_be_explicitly_typed():
+    assert normalize_ioc("program.com", "filename") == ("filename", "program.com")
+
+
 def test_url_normalization_removes_fragment():
     assert normalize_ioc("HTTPS://Example.com/path#fragment") == (
         "url", "https://example.com/path"
