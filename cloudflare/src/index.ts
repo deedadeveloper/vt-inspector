@@ -204,6 +204,83 @@ async function getScan(db: D1Database, id: string): Promise<Record<string, unkno
   return await db.prepare("SELECT * FROM scans WHERE id = ?").bind(id).first<Record<string, unknown>>();
 }
 
+function parseCSV(text: string): Array<Record<string, string>> {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = "";
+  let quoted = false;
+  for (let index = 0; index < text.length; index++) {
+    const char = text[index];
+    if (quoted) {
+      if (char === '"' && text[index + 1] === '"') { field += '"'; index++; }
+      else if (char === '"') quoted = false;
+      else field += char;
+    } else if (char === '"' && field.length === 0) quoted = true;
+    else if (char === ",") { row.push(field.trim()); field = ""; }
+    else if (char === "\n") { row.push(field.trim()); rows.push(row); row = []; field = ""; }
+    else if (char !== "\r") field += char;
+  }
+  if (quoted) throw new BadRequest("CSV contains an unterminated quoted field");
+  if (field.length || row.length) { row.push(field.trim()); rows.push(row); }
+  if (!rows.length) return [];
+  const headers = rows.shift()!.map(value => value.toLowerCase());
+  return rows.filter(values => values.some(value => value.trim())).map(values => {
+    const item: Record<string, string> = {};
+    headers.forEach((header, index) => { item[header] = values[index] ?? ""; });
+    return item;
+  });
+}
+
+function parseIOCImport(filename: string, content: string): Array<Record<string, unknown>> {
+  const extension = filename.toLowerCase().split(".").pop() ?? "";
+  if (extension === "csv") {
+    return parseCSV(content).map(row => ({
+      value: row.value || row.indicator || "",
+      type: row.type || "auto",
+      source: row.source || filename,
+      severity: row.severity || "unknown"
+    }));
+  }
+  if (extension === "json" || extension === "stix") {
+    const parsed = JSON.parse(content) as Record<string, unknown> | Array<Record<string, unknown>>;
+    const entries = Array.isArray(parsed)
+      ? parsed
+      : ("value" in parsed || "indicator" in parsed)
+        ? [parsed]
+        : (parsed.indicators ?? parsed.objects ?? []);
+    if (!Array.isArray(entries)) throw new BadRequest("JSON indicators or STIX objects must be an array");
+    return entries.filter(item => item && typeof item === "object").map(item => {
+      const record = item as Record<string, unknown>;
+      let value = record.value ?? record.indicator;
+      let type = String(record.type ?? "auto");
+      const pattern = String(record.pattern ?? "");
+      if (!value && pattern) {
+        const rules: Array<[RegExp,string]> = [
+          [/file:hashes\.(?:'SHA-256'|SHA-256)\s*=\s*'([^']+)'/i,"sha256"],
+          [/file:hashes\.(?:'SHA-1'|SHA-1)\s*=\s*'([^']+)'/i,"sha1"],
+          [/file:hashes\.MD5\s*=\s*'([^']+)'/i,"md5"],
+          [/domain-name:value\s*=\s*'([^']+)'/i,"domain"],
+          [/url:value\s*=\s*'([^']+)'/i,"url"],
+          [/ipv[46]-addr:value\s*=\s*'([^']+)'/i,"ip"],
+          [/email-addr:value\s*=\s*'([^']+)'/i,"email"]
+        ];
+        for (const [expression, detectedType] of rules) {
+          const match = pattern.match(expression);
+          if (match) { value = match[1]; type = detectedType; break; }
+        }
+      }
+      return {
+        value: value == null ? "" : String(value),
+        type,
+        source: String(record.source ?? record.name ?? filename),
+        severity: String(record.severity ?? "unknown")
+      };
+    });
+  }
+  return content.split(/\r?\n/).map(line => line.trim()).filter(line => line && !line.startsWith("#"))
+    .map(value => ({ value, type: "auto", source: filename, severity: "unknown" }));
+}
+
 async function handleRequest(request: Request, env: Env): Promise<Response> {
   const cors = corsHeaders(request, env);
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
@@ -272,17 +349,37 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
     }
 
     if (path === "/iocs/import" && request.method === "POST") {
-      const body = await request.json() as { items?: Array<Record<string, unknown>> };
-      if (!body || typeof body !== "object" || Array.isArray(body) || !Array.isArray(body.items) || body.items.length < 1 || body.items.length > 1000 || body.items.some(item => !item || typeof item !== "object")) throw new BadRequest("Import requires 1-1000 IOC objects");
-      const statements = body.items.map(item => {
-        const normalized = normalizeIOC(String(item.value ?? ""), String(item.type ?? "auto"));
-        const severity = String(item.severity ?? "unknown").toLowerCase();
-        if (!(severity in SEVERITY_RANK)) throw new BadRequest("Invalid severity in import");
-        return env.DB.prepare("INSERT INTO iocs (type,value,source,severity) VALUES (?,?,?,?) ON CONFLICT(type,value) DO UPDATE SET source=excluded.source,severity=excluded.severity")
-          .bind(normalized.type, normalized.value, String(item.source ?? "import").slice(0, 200), severity);
-      });
-      await env.DB.batch(statements);
-      return json({ imported: statements.length }, 201, cors);
+      let items: Array<Record<string, unknown>>;
+      if ((request.headers.get("Content-Type") ?? "").includes("multipart/form-data")) {
+        const form = await request.formData();
+        const file = form.get("file");
+        if (!(file instanceof File)) throw new BadRequest("Multipart field 'file' is required");
+        if (file.size < 1 || file.size > 5 * 1024 * 1024) throw new BadRequest("IOC import files must be between 1 byte and 5 MiB");
+        items = parseIOCImport(file.name, await file.text());
+      } else {
+        const body = await request.json() as { items?: Array<Record<string, unknown>> };
+        if (!body || typeof body !== "object" || Array.isArray(body) || !Array.isArray(body.items)) throw new BadRequest("Import requires an items array or multipart file");
+        items = body.items;
+      }
+      if (!Array.isArray(items) || items.length < 1 || items.length > 1000 || items.some(item => !item || typeof item !== "object")) throw new BadRequest("Import requires 1-1000 IOC objects");
+      const statements: D1PreparedStatement[] = [];
+      const errors: Array<{index:number;error:string}> = [];
+      for (let index = 0; index < items.length; index++) {
+        try {
+          const item = items[index];
+          const normalized = normalizeIOC(String(item.value ?? ""), String(item.type ?? "auto"));
+          const severity = String(item.severity ?? "unknown").toLowerCase();
+          if (!(severity in SEVERITY_RANK)) throw new BadRequest("Invalid severity");
+          statements.push(env.DB.prepare("INSERT INTO iocs (type,value,source,severity) VALUES (?,?,?,?) ON CONFLICT(type,value) DO UPDATE SET source=excluded.source,severity=excluded.severity")
+            .bind(normalized.type, normalized.value, String(item.source ?? "import").slice(0, 200), severity));
+        } catch (error) {
+          errors.push({ index, error: error instanceof Error ? error.message : "Invalid IOC" });
+        }
+      }
+      if (statements.length) await env.DB.batch(statements);
+      await env.DB.prepare("INSERT INTO audit_events (event_type,resource_type,resource_id,details_json) VALUES (?,?,?,?)")
+        .bind("ioc.imported","ioc",null,JSON.stringify({ accepted: statements.length, rejected: errors.length })).run();
+      return json({ imported: statements.length, rejected: errors.length, errors }, 201, cors);
     }
 
     if (path === "/iocs/lookup" && request.method === "GET") {
