@@ -86,6 +86,16 @@ def delete_ioc(ioc_id: int):
     return {"deleted": True, "ioc_count": store.count()}
 
 
+@app.get("/iocs/lookup")
+def lookup_ioc(value: str, type: str = "auto"):
+    try:
+        normalized_kind, normalized_value = normalize_ioc(value, type)
+        result = store.find(normalized_kind, normalized_value)
+        return {"matched": result is not None, "ioc": result}
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
 @app.get("/iocs/match/{kind}/{indicator:path}")
 def match_ioc(kind: str, indicator: str):
     try:
