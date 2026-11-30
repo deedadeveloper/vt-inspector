@@ -73,7 +73,7 @@ async function authorized(request: Request, env: Env): Promise<boolean> {
     const decode = (part: string) => { const normalized = part.replace(/-/g, "+").replace(/_/g, "/"); return JSON.parse(atob(normalized + "=".repeat((4 - normalized.length % 4) % 4))) as Record<string, unknown>; };
     const header = decode(parts[0]);
     const claims = decode(parts[1]);
-    const issuer = `https://${env.CF_ACCESS_TEAM_DOMAIN.replace(/^https?:\\/\\//, "").replace(/\\/$/, "")}`;
+    const issuer = `https://${env.CF_ACCESS_TEAM_DOMAIN.replace(/^https?:\/\//, "").replace(/\/$/, "")}`;
     const audiences = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
     const now = Math.floor(Date.now() / 1000);
     if (header.alg !== "RS256" || claims.iss !== issuer || !audiences.includes(env.CF_ACCESS_AUD)) return false;

@@ -17,7 +17,7 @@ DOMAIN_PATTERN = re.compile(
     re.IGNORECASE,
 )
 KNOWN_FILE_EXTENSIONS = {
-    "exe", "dll", "sys", "scr", "com", "bat", "cmd", "ps1", "vbs",
+    "exe", "dll", "sys", "scr", "bat", "cmd", "ps1", "vbs",
     "js", "jse", "hta", "msi", "jar", "py", "sh", "bin", "elf",
     "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "zip",
     "7z", "rar", "gz", "tar", "png", "jpg", "jpeg", "gif", "txt",
