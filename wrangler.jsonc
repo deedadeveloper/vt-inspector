@@ -49,6 +49,8 @@
   },
   "vars": {
     "MAX_UPLOAD_BYTES": "20971520",
-    "ALLOWED_ORIGIN": "*"
+    "ALLOWED_ORIGIN": "https://YOUR-DASHBOARD-DOMAIN.example",
+    "CF_ACCESS_TEAM_DOMAIN": "YOUR_TEAM.cloudflareaccess.com",
+    "CF_ACCESS_AUD": "YOUR_ACCESS_APPLICATION_AUD_TAG"
   }
 }
