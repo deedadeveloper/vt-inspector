@@ -2,6 +2,7 @@ export interface Env {
   DB: D1Database;
   FILES: R2Bucket;
   SCAN_QUEUE: Queue<ScanMessage>;
+  ASSETS?: Fetcher;
   API_TOKEN: string;
   VT_API_KEY?: string;
   ALLOWED_ORIGIN?: string;
@@ -29,10 +30,9 @@ const SEVERITY_RANK: Record<string, number> = {
 };
 
 function json(data: unknown, status = 200, headers: HeadersInit = {}): Response {
-  return new Response(JSON.stringify(data), {
-    status,
-    headers: { "content-type": "application/json; charset=utf-8", ...headers }
-  });
+  const outputHeaders = new Headers(headers);
+  outputHeaders.set("content-type", "application/json; charset=utf-8");
+  return new Response(JSON.stringify(data), { status, headers: outputHeaders });
 }
 
 function safeEqual(a: string, b: string): boolean {
@@ -136,7 +136,7 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
     const result = await env.DB.prepare("SELECT COUNT(*) AS count FROM iocs").first<{ count: number }>();
     return json({ status: "ok", service: "VT Inspector Cloud API", version: "1.0.0", ioc_count: result?.count ?? 0 }, 200, cors);
   }
-  if (!url.pathname.startsWith(API_PREFIX)) return json({ error: "Not found" }, 404, cors);
+  if (!url.pathname.startsWith(API_PREFIX)) return env.ASSETS ? env.ASSETS.fetch(request) : json({ error: "Not found" }, 404, cors);
   if (!authorized(request, env)) return json({ error: "Unauthorized" }, 401, cors);
 
   try {
