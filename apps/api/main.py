@@ -1,6 +1,8 @@
+import os
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from vt_inspector.database import IOCStore
@@ -14,6 +16,22 @@ app = FastAPI(
 )
 
 store = IOCStore()
+
+cors_origins = [
+    origin.strip()
+    for origin in os.getenv(
+        "VT_INSPECTOR_CORS_ORIGINS",
+        "http://localhost:5173,http://127.0.0.1:5173"
+    ).split(",")
+    if origin.strip()
+]
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=cors_origins,
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
+)
 
 
 class IOCInput(BaseModel):
