@@ -536,7 +536,7 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
       else {
         const hash = indicator.toLowerCase();
         const validHash = kind === "hash"
-          ? /^(?:[a-f\\d]{32}|[a-f\\d]{40}|[a-f\\d]{64})$/.test(hash)
+          ? /^(?:[a-f\d]{32}|[a-f\d]{40}|[a-f\d]{64})$/.test(hash)
           : kind === "md5"
           ? /^[a-f\d]{32}$/.test(hash)
           : kind === "sha1"
