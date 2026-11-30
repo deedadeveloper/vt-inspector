@@ -50,8 +50,8 @@ def test_database_insert_and_match(tmp_path):
     assert store.count() == 1
 
 
-def test_bulk_add_reports_inserted_duplicates_and_invalid():
-    store = IOCStore(":memory:")
+def test_bulk_add_reports_inserted_duplicates_and_invalid(tmp_path):
+    store = IOCStore(tmp_path / "bulk.sqlite3")
     result = store.bulk_add([
         {"value": "c" * 64, "type": "sha256", "severity": "high"},
         {"value": "c" * 64, "type": "sha256", "severity": "high"},
