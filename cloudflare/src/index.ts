@@ -437,6 +437,50 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
       return json({ items: rows.results }, 200, cors);
     }
 
+    if (path === "/quarantine" && request.method === "GET") {
+      const rows = await env.DB.prepare("SELECT id,filename,size_bytes,verdict,severity,quarantined_at,created_at FROM scans WHERE quarantine_key IS NOT NULL ORDER BY quarantined_at DESC LIMIT 200").all();
+      return json({ items: rows.results }, 200, cors);
+    }
+
+    const quarantineRoute = path.match(/^\/quarantine\/([a-f\d-]+)(?:\/(download))?$/i);
+    if (quarantineRoute && request.method === "GET" && quarantineRoute[2] === "download") {
+      const scan = await getScan(env.DB, quarantineRoute[1]);
+      if (!scan || typeof scan.quarantine_key !== "string") return json({ error: "Quarantined file not found" }, 404, cors);
+      const object = await env.FILES.get(scan.quarantine_key);
+      if (!object) return json({ error: "Quarantine object is missing" }, 404, cors);
+      const filename = String(scan.filename ?? "quarantined-file").replace(/["\\]/g, "_");
+      return new Response(object.body, {
+        headers: {
+          "content-type": "application/octet-stream",
+          "content-disposition": `attachment; filename="${filename}"`,
+          "x-content-type-options": "nosniff",
+          "cache-control": "no-store"
+        }
+      });
+    }
+    if (quarantineRoute && request.method === "DELETE" && !quarantineRoute[2]) {
+      const scan = await getScan(env.DB, quarantineRoute[1]);
+      if (!scan || typeof scan.quarantine_key !== "string") return json({ error: "Quarantined file not found" }, 404, cors);
+      await env.FILES.delete(scan.quarantine_key);
+      await env.DB.prepare("UPDATE scans SET quarantine_key=NULL,quarantined_at=NULL WHERE id=?").bind(quarantineRoute[1]).run();
+      await env.DB.prepare("INSERT INTO audit_events (event_type,resource_type,resource_id,details_json) VALUES (?,?,?,?)")
+        .bind("quarantine.purged","scan",quarantineRoute[1],JSON.stringify({})).run();
+      return json({ purged: true, scan_id: quarantineRoute[1] }, 200, cors);
+    }
+
+    const deleteScan = path.match(/^\/scans\/([a-f\d-]+)$/i);
+    if (deleteScan && request.method === "DELETE") {
+      const existing = await getScan(env.DB, deleteScan[1]);
+      if (!existing) return json({ error: "Scan not found" }, 404, cors);
+      await env.DB.prepare("UPDATE scans SET status='deleted',verdict='error' WHERE id=?").bind(deleteScan[1]).run();
+      if (typeof existing.object_key === "string") await env.FILES.delete(existing.object_key);
+      if (typeof existing.quarantine_key === "string") await env.FILES.delete(existing.quarantine_key);
+      await env.DB.prepare("DELETE FROM scan_results WHERE scan_id=?").bind(deleteScan[1]).run();
+      await env.DB.prepare("INSERT INTO audit_events (event_type,resource_type,resource_id,details_json) VALUES (?,?,?,?)")
+        .bind("scan.deleted","scan",deleteScan[1],JSON.stringify({})).run();
+      return json({ deleted: true, scan_id: deleteScan[1] }, 200, cors);
+    }
+
     const scanRoute = path.match(/^\/scans\/([a-f\d-]+)(?:\/(report))?$/i);
     if (scanRoute && request.method === "GET") {
       const scan = await getScan(env.DB, scanRoute[1]);
@@ -520,13 +564,22 @@ async function processScan(message: ScanMessage, env: Env): Promise<void> {
   const severity = candidates.reduce((best, item) => severityRank(item) > severityRank(best) ? item : best, "unknown");
   const current = await getScan(env.DB, message.scanId);
   if (!current || current.status === "deleted") return;
+  const quarantineKey = verdict === "malicious" || verdict === "suspicious"
+    ? `quarantine/${message.scanId}/${String(scan.filename ?? "upload.bin")}`
+    : null;
+  if (quarantineKey) {
+    await env.FILES.put(quarantineKey, bytes, {
+      httpMetadata: { contentType: "application/octet-stream" },
+      customMetadata: { scanId: message.scanId, verdict, severity }
+    });
+  }
   await env.DB.batch([
     env.DB.prepare("INSERT OR REPLACE INTO scan_results (scan_id,sha1,sha256,file_type,entropy,matches_json,findings_json,files_scanned,detections) VALUES (?,?,?,?,?,?,?,?,?)")
       .bind(message.scanId, sha1, sha256, inspection.fileType, inspection.entropy, JSON.stringify(matches.results), JSON.stringify(inspection.findings), 1, matches.results.length),
-    env.DB.prepare("UPDATE scans SET status='completed',verdict=?,severity=?,completed_at=CURRENT_TIMESTAMP,error_message=NULL WHERE id=?")
-      .bind(verdict, severity, message.scanId)
+    env.DB.prepare("UPDATE scans SET status='completed',verdict=?,severity=?,quarantine_key=?,quarantined_at=CASE WHEN ? IS NULL THEN NULL ELSE CURRENT_TIMESTAMP END,completed_at=CURRENT_TIMESTAMP,error_message=NULL WHERE id=?")
+      .bind(verdict, severity, quarantineKey, quarantineKey, message.scanId)
   ]);
-  await env.FILES.delete(message.objectKey).catch(error => console.error("Scan completed but uploaded object cleanup failed", message.scanId, error));
+  await env.FILES.delete(message.objectKey).catch(error => console.error("Scan completed but source object cleanup failed", message.scanId, error));
 }
 
 export default {
