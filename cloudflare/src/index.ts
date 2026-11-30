@@ -244,11 +244,12 @@ function parseIOCImport(filename: string, content: string): Array<Record<string,
   if (extension === "json" || extension === "stix") {
     const parsed = JSON.parse(content) as unknown;
     if (!parsed || typeof parsed !== "object") throw new BadRequest("IOC JSON must contain an object or array");
+    const object = parsed as Record<string, unknown>;
     const entries = Array.isArray(parsed)
       ? parsed
-      : ("value" in parsed || "indicator" in parsed)
-        ? [parsed]
-        : (parsed.indicators ?? parsed.objects ?? []);
+      : ("value" in object || "indicator" in object)
+        ? [object]
+        : (object.indicators ?? object.objects ?? []);
     if (!Array.isArray(entries)) throw new BadRequest("JSON indicators or STIX objects must be an array");
     return entries.filter(item => item && typeof item === "object").map(item => {
       const record = item as Record<string, unknown>;
