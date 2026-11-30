@@ -39,6 +39,11 @@
         "max_batch_timeout": 5,
         "max_retries": 3,
         "dead_letter_queue": "vt-inspector-scan-dead-letter"
+      },
+      {
+        "queue": "vt-inspector-scan-dead-letter",
+        "max_batch_size": 5,
+        "max_batch_timeout": 5
       }
     ]
   },
