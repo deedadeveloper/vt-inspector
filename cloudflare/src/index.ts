@@ -129,7 +129,10 @@ function normalizeIOC(raw: string, requestedType = "auto"): { type: string; valu
     // Strict IPv4 validation; IPv6 is validated by URL's standards-based parser.
     const parts = value.split(".");
     const ipv4 = parts.length === 4 && parts.every(p => /^\d{1,3}$/.test(p) && Number(p) <= 255);
-    const ipv6 = value.includes(":") && /^[a-f\d:]+$/i.test(value) && value.split(":").length >= 3;
+    let ipv6 = false;
+    if (value.includes(":")) {
+      try { new URL(`http://[${value}]/`); ipv6 = true; } catch { ipv6 = false; }
+    }
     if (!ipv4 && !ipv6) throw new BadRequest("Invalid IP address");
     return { type, value: value.toLowerCase() };
   }
@@ -366,7 +369,14 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
       else if (kind === "domain") endpoint = `domains/${encodeURIComponent(indicator)}`;
       else {
         const hash = indicator.toLowerCase();
-        if (!/^(?:[a-f\d]{32}|[a-f\d]{40}|[a-f\d]{64})$/.test(hash)) throw new BadRequest("Invalid file hash");
+        const validHash = kind === "md5"
+          ? /^[a-f\d]{32}$/.test(hash)
+          : kind === "sha1"
+            ? /^[a-f\d]{40}$/.test(hash)
+            : kind === "sha256"
+              ? /^[a-f\d]{64}$/.test(hash)
+              : /^(?:[a-f\d]{32}|[a-f\d]{40}|[a-f\d]{64})$/.test(hash);
+        if (!validHash) throw new BadRequest("Invalid file hash");
         endpoint = `files/${hash}`;
       }
       const response = await fetch(`https://www.virustotal.com/api/v3/${endpoint}`, { headers: { "x-apikey": env.VT_API_KEY } });
