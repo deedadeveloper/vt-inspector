@@ -214,7 +214,7 @@ async function getScan(db: D1Database, id: string): Promise<Record<string, unkno
 }
 
 function parseCSV(text: string): Array<Record<string, string>> {
-  text = text.replace(/^\\uFEFF/, "");
+  text = text.replace(/^\uFEFF/, "");
   const rows: string[][] = [];
   let row: string[] = [];
   let field = "";
