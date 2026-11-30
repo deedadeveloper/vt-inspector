@@ -27,6 +27,8 @@ interface IOCRecord {
 
 const API_PREFIX = "/api/v1";
 const DEFAULT_UPLOAD_LIMIT = 20 * 1024 * 1024;
+class BadRequest extends Error {}
+
 const SEVERITY_RANK: Record<string, number> = {
   critical: 5, high: 4, medium: 3, low: 2, informational: 1, unknown: 0
 };
@@ -68,7 +70,7 @@ async function authorized(request: Request, env: Env): Promise<boolean> {
   const parts = assertion.split(".");
   if (parts.length !== 3) return false;
   try {
-    const decode = (part: string) => JSON.parse(atob(part.replace(/-/g, "+").replace(/_/g, "/"))) as Record<string, unknown>;
+    const decode = (part: string) => { const normalized = part.replace(/-/g, "+").replace(/_/g, "/"); return JSON.parse(atob(normalized + "=".repeat((4 - normalized.length % 4) % 4))) as Record<string, unknown>; };
     const header = decode(parts[0]);
     const claims = decode(parts[1]);
     const issuer = `https://${env.CF_ACCESS_TEAM_DOMAIN.replace(/^https?:\\/\\//, "").replace(/\\/$/, "")}`;
@@ -82,7 +84,8 @@ async function authorized(request: Request, env: Env): Promise<boolean> {
     const jwk = keySet.keys?.find(key => (key as JsonWebKey & { kid?: string }).kid === header.kid);
     if (!jwk) return false;
     const publicKey = await crypto.subtle.importKey("jwk", jwk, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
-    const signature = Uint8Array.from(atob(parts[2].replace(/-/g, "+").replace(/_/g, "/")), char => char.charCodeAt(0));
+    const signaturePart = parts[2].replace(/-/g, "+").replace(/_/g, "/");
+    const signature = Uint8Array.from(atob(signaturePart + "=".repeat((4 - signaturePart.length % 4) % 4)), char => char.charCodeAt(0));
     const signingInput = new TextEncoder().encode(`${parts[0]}.${parts[1]}`);
     return await crypto.subtle.verify("RSASSA-PKCS1-v1_5", publicKey, signature, signingInput);
   } catch {
@@ -92,7 +95,7 @@ async function authorized(request: Request, env: Env): Promise<boolean> {
 
 function normalizeIOC(raw: string, requestedType = "auto"): { type: string; value: string } {
   const value = raw.trim();
-  if (!value) throw new Error("Indicator value is required");
+  if (!value) throw new BadRequest("Indicator value is required");
   const type = requestedType.toLowerCase();
   const hashes: Record<string, RegExp> = {
     md5: /^[a-f\d]{32}$/i, sha1: /^[a-f\d]{40}$/i, sha256: /^[a-f\d]{64}$/i
@@ -106,17 +109,17 @@ function normalizeIOC(raw: string, requestedType = "auto"): { type: string; valu
     return normalizeIOC(value, "filename");
   }
   if (hashes[type]) {
-    if (!hashes[type].test(value)) throw new Error(`Invalid ${type} hash`);
+    if (!hashes[type].test(value)) throw new BadRequest(`Invalid ${type} hash`);
     return { type, value: value.toLowerCase() };
   }
   if (type === "url") {
     const parsed = new URL(value);
-    if (!["http:", "https:"].includes(parsed.protocol)) throw new Error("Only HTTP and HTTPS URLs are supported");
+    if (!["http:", "https:"].includes(parsed.protocol)) throw new BadRequest("Only HTTP and HTTPS URLs are supported");
     return { type, value: parsed.toString() };
   }
   if (type === "domain") {
     const domain = value.replace(/\.$/, "").toLowerCase();
-    if (domain.length > 253 || !/^(?=.{1,253}$)(?:[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?)(?:\.(?:[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?))*$/i.test(domain)) throw new Error("Invalid domain");
+    if (domain.length > 253 || !/^(?=.{1,253}$)(?:[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?)(?:\.(?:[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?))*$/i.test(domain)) throw new BadRequest("Invalid domain");
     return { type, value: domain };
   }
   if (type === "ip") {
@@ -124,18 +127,18 @@ function normalizeIOC(raw: string, requestedType = "auto"): { type: string; valu
     const parts = value.split(".");
     const ipv4 = parts.length === 4 && parts.every(p => /^\d{1,3}$/.test(p) && Number(p) <= 255);
     const ipv6 = value.includes(":") && /^[a-f\d:]+$/i.test(value) && value.split(":").length >= 3;
-    if (!ipv4 && !ipv6) throw new Error("Invalid IP address");
+    if (!ipv4 && !ipv6) throw new BadRequest("Invalid IP address");
     return { type, value: value.toLowerCase() };
   }
   if (type === "email") {
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) throw new Error("Invalid email address");
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) throw new BadRequest("Invalid email address");
     return { type, value: value.toLowerCase() };
   }
   if (type === "filename") {
-    if (/[\\/\0]/.test(value) || value === "." || value === "..") throw new Error("Filename indicator must be a filename, not a path");
+    if (/[\\/\0]/.test(value) || value === "." || value === "..") throw new BadRequest("Filename indicator must be a filename, not a path");
     return { type, value: value.toLowerCase() };
   }
-  throw new Error("Unsupported indicator type");
+  throw new BadRequest("Unsupported indicator type");
 }
 
 function highestSeverity(matches: IOCRecord[]): string {
@@ -240,21 +243,22 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
       const normalized = normalizeIOC(String(body.value ?? ""), String(body.type ?? "auto"));
       const source = String(body.source ?? "manual").slice(0, 200);
       const severity = String(body.severity ?? "unknown").toLowerCase();
-      if (!(severity in SEVERITY_RANK)) throw new Error("Invalid severity");
+      if (!(severity in SEVERITY_RANK)) throw new BadRequest("Invalid severity");
       const result = await env.DB.prepare(
         "INSERT INTO iocs (type,value,source,severity) VALUES (?,?,?,?) ON CONFLICT(type,value) DO UPDATE SET source=excluded.source,severity=excluded.severity"
       ).bind(normalized.type, normalized.value, source, severity).run();
-      const row = await env.DB.prepare("SELECT * FROM iocs WHERE type=? AND value=?").bind(normalized.type, normalized.value).first();
+      const row = await env.DB.prepare("SELECT * FROM iocs WHERE type=? AND value=?").bind(normalized.type, normalized.value).first<{id:number}>();
+      await env.DB.prepare("INSERT INTO audit_events (event_type,resource_type,resource_id,details_json) VALUES (?,?,?,?)").bind("ioc.upserted","ioc",String(row?.id ?? ""),JSON.stringify({ type: normalized.type })).run();
       return json({ saved: true, changed: result.meta.changes > 0, ioc: row }, 201, cors);
     }
 
     if (path === "/iocs/import" && request.method === "POST") {
       const body = await request.json() as { items?: Array<Record<string, unknown>> };
-      if (!Array.isArray(body.items) || body.items.length < 1 || body.items.length > 1000) throw new Error("Import requires 1-1000 IOC items");
+      if (!Array.isArray(body.items) || body.items.length < 1 || body.items.length > 1000) throw new BadRequest("Import requires 1-1000 IOC items");
       const statements = body.items.map(item => {
         const normalized = normalizeIOC(String(item.value ?? ""), String(item.type ?? "auto"));
         const severity = String(item.severity ?? "unknown").toLowerCase();
-        if (!(severity in SEVERITY_RANK)) throw new Error("Invalid severity in import");
+        if (!(severity in SEVERITY_RANK)) throw new BadRequest("Invalid severity in import");
         return env.DB.prepare("INSERT INTO iocs (type,value,source,severity) VALUES (?,?,?,?) ON CONFLICT(type,value) DO UPDATE SET source=excluded.source,severity=excluded.severity")
           .bind(normalized.type, normalized.value, String(item.source ?? "import").slice(0, 200), severity);
       });
@@ -265,6 +269,7 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
     const iocMatch = path.match(/^\/iocs\/(\d+)$/);
     if (iocMatch && request.method === "DELETE") {
       await env.DB.prepare("DELETE FROM iocs WHERE id=?").bind(Number(iocMatch[1])).run();
+      await env.DB.prepare("INSERT INTO audit_events (event_type,resource_type,resource_id,details_json) VALUES (?,?,?,?)").bind("ioc.deleted","ioc",iocMatch[1],JSON.stringify({})).run();
       return json({ deleted: true }, 200, cors);
     }
 
@@ -285,6 +290,7 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
         await env.DB.prepare("INSERT INTO scans (id,filename,object_key,size_bytes,status,verdict) VALUES (?,?,?,?,?,?)")
           .bind(scanId, safeName, objectKey, file.size, "queued", "pending").run();
         await env.SCAN_QUEUE.send({ scanId, objectKey });
+        await env.DB.prepare("INSERT INTO audit_events (event_type,resource_type,resource_id,details_json) VALUES (?,?,?,?)").bind("scan.queued","scan",scanId,JSON.stringify({ filename: safeName, size_bytes: file.size })).run();
       } catch (error) {
         await env.FILES.delete(objectKey);
         await env.DB.prepare("UPDATE scans SET status='failed',error_message=? WHERE id=?").bind("Unable to queue scan", scanId).run().catch(() => undefined);
@@ -317,7 +323,7 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
       const body = await request.json() as { type?: string; indicator?: string };
       const kind = String(body.type ?? "");
       const indicator = String(body.indicator ?? "").trim();
-      if (!indicator || !["hash","sha256","sha1","md5","url","ip","domain"].includes(kind)) throw new Error("Supported lookup types: hash, sha256, sha1, md5, url, ip, domain");
+      if (!indicator || !["hash","sha256","sha1","md5","url","ip","domain"].includes(kind)) throw new BadRequest("Supported lookup types: hash, sha256, sha1, md5, url, ip, domain");
       let endpoint: string;
       if (kind === "url") {
         const bytes = new TextEncoder().encode(indicator);
@@ -327,7 +333,7 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
       else if (kind === "domain") endpoint = `domains/${encodeURIComponent(indicator)}`;
       else {
         const hash = indicator.toLowerCase();
-        if (!/^[a-f\d]{32,64}$/.test(hash)) throw new Error("Invalid file hash");
+        if (!/^[a-f\d]{32,64}$/.test(hash)) throw new BadRequest("Invalid file hash");
         endpoint = `files/${hash}`;
       }
       const response = await fetch(`https://www.virustotal.com/api/v3/${endpoint}`, { headers: { "x-apikey": env.VT_API_KEY } });
@@ -382,6 +388,13 @@ export default {
     }
   },
   async queue(batch: MessageBatch<ScanMessage>, env: Env): Promise<void> {
+    if (batch.queue === "vt-inspector-scan-dead-letter") {
+      for (const message of batch.messages) {
+        await env.DB.prepare("UPDATE scans SET status='failed',verdict='error',error_message='Scan job exhausted retry attempts',completed_at=CURRENT_TIMESTAMP WHERE id=? AND status != 'deleted'").bind(message.body.scanId).run();
+        message.ack();
+      }
+      return;
+    }
     for (const message of batch.messages) {
       try {
         await processScan(message.body, env);
