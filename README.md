@@ -45,7 +45,7 @@ npm run dev
 
 Set `VITE_API_URL` to the backend URL when it differs from `http://localhost:8000`.
 
-## VirusTotal configuration
+## Cloudflare deployment\n\nThe repository includes a Cloudflare Workers backend in `cloudflare/`, a D1 migration, R2 and Queue bindings, and a Workers Static Assets configuration for the React dashboard. See [Cloudflare deployment instructions](cloudflare/README.md) before connecting the repository to Workers Builds. The Worker API uses Cloudflare Access JWT validation for browser sessions; service clients may use a Worker secret.\n\n## VirusTotal configuration
 
 Set `VT_API_KEY` in the backend environment. Never place this key in frontend code or commit it to Git.
 
