@@ -222,8 +222,11 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
     }
 
     if (path === "/iocs" && request.method === "GET") {
-      const limit = Math.min(500, Math.max(1, Number(url.searchParams.get("limit") ?? 100)));
-      const offset = Math.max(0, Number(url.searchParams.get("offset") ?? 0));
+      const requestedLimit = Number(url.searchParams.get("limit") ?? 100);
+      const requestedOffset = Number(url.searchParams.get("offset") ?? 0);
+      if (!Number.isInteger(requestedLimit) || !Number.isInteger(requestedOffset) || requestedOffset < 0) throw new BadRequest("Invalid pagination parameters");
+      const limit = Math.min(500, Math.max(1, requestedLimit));
+      const offset = requestedOffset;
       const type = url.searchParams.get("type");
       const search = url.searchParams.get("search");
       let query = "SELECT * FROM iocs";
@@ -254,7 +257,7 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
 
     if (path === "/iocs/import" && request.method === "POST") {
       const body = await request.json() as { items?: Array<Record<string, unknown>> };
-      if (!Array.isArray(body.items) || body.items.length < 1 || body.items.length > 1000) throw new BadRequest("Import requires 1-1000 IOC items");
+      if (!Array.isArray(body.items) || body.items.length < 1 || body.items.length > 1000 || body.items.some(item => !item || typeof item !== "object")) throw new BadRequest("Import requires 1-1000 IOC objects");
       const statements = body.items.map(item => {
         const normalized = normalizeIOC(String(item.value ?? ""), String(item.type ?? "auto"));
         const severity = String(item.severity ?? "unknown").toLowerCase();
@@ -275,7 +278,8 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
 
     if (path === "/scans" && request.method === "POST") {
       const declaredLength = Number(request.headers.get("Content-Length") ?? 0);
-      const uploadLimit = Math.max(1024, Math.min(100 * 1024 * 1024, Number(env.MAX_UPLOAD_BYTES ?? DEFAULT_UPLOAD_LIMIT)));
+      const configuredLimit = Number(env.MAX_UPLOAD_BYTES ?? DEFAULT_UPLOAD_LIMIT);
+      const uploadLimit = Number.isFinite(configuredLimit) ? Math.max(1024, Math.min(100 * 1024 * 1024, configuredLimit)) : DEFAULT_UPLOAD_LIMIT;
       if (declaredLength > uploadLimit + 64 * 1024) return json({ error: "Upload exceeds configured size limit" }, 413, cors);
       const form = await request.formData();
       const file = form.get("file");
@@ -300,7 +304,9 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
     }
 
     if (path === "/scans" && request.method === "GET") {
-      const limit = Math.min(100, Math.max(1, Number(url.searchParams.get("limit") ?? 25)));
+      const requestedLimit = Number(url.searchParams.get("limit") ?? 25);
+      if (!Number.isInteger(requestedLimit)) throw new BadRequest("Invalid scan history limit");
+      const limit = Math.min(100, Math.max(1, requestedLimit));
       const rows = await env.DB.prepare("SELECT id,filename,size_bytes,status,verdict,severity,created_at,completed_at FROM scans ORDER BY created_at DESC LIMIT ?")
         .bind(limit).all();
       return json({ items: rows.results }, 200, cors);
