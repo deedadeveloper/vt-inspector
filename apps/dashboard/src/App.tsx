@@ -2,6 +2,7 @@ import { FormEvent, useState } from "react";
 import "./style.css";
 
 const API = (import.meta.env.VITE_API_URL || "/api/v1").replace(/\/$/, "");
+const API_TOKEN = import.meta.env.VITE_API_TOKEN;
 
 type LookupResult = {
   matched: boolean;
@@ -30,7 +31,10 @@ export default function App() {
     try {
       const params = new URLSearchParams({ type: kind, value: indicator.trim() });
       const response = await fetch(`${API}/iocs/lookup?${params.toString()}`, {
-        headers: { Accept: "application/json" }
+        headers: {
+          Accept: "application/json",
+          ...(API_TOKEN ? { Authorization: `Bearer ${API_TOKEN}` } : {}),
+        }
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || data.detail || "The lookup failed.");

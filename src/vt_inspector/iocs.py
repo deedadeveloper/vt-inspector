@@ -23,6 +23,12 @@ KNOWN_FILE_EXTENSIONS = {
     "7z", "rar", "gz", "tar", "png", "jpg", "jpeg", "gif", "txt",
 }
 
+# Suffixes that are both a file extension and a top-level domain. A bare
+# "example.com" is far more likely to be a domain than a DOS executable,
+# so auto-detection tries the domain first for these.
+AMBIGUOUS_TOP_LEVEL_DOMAINS = {"com", "zip", "sh", "py"}
+
+
 
 def normalize_ioc(value: str, kind: str = "auto"):
     value = str(value).strip()
@@ -47,7 +53,7 @@ def normalize_ioc(value: str, kind: str = "auto"):
 
         if "/" not in value and "\\" not in value and "." in value:
             suffix = value.rsplit(".", 1)[-1].lower()
-            if suffix not in KNOWN_FILE_EXTENSIONS:
+            if suffix not in KNOWN_FILE_EXTENSIONS or suffix in AMBIGUOUS_TOP_LEVEL_DOMAINS:
                 try:
                     return normalize_ioc(value, "domain")
                 except ValueError:

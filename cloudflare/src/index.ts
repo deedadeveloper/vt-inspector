@@ -108,7 +108,10 @@ function normalizeIOC(raw: string, requestedType = "auto"): { type: string; valu
     if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) return normalizeIOC(value, "email");
     if (/^[\d.]+$/.test(value) || value.includes(":")) return normalizeIOC(value, "ip");
     const knownFileExtension = new Set(["exe","dll","sys","scr","com","bat","cmd","ps1","vbs","js","jse","hta","msi","jar","py","sh","bin","elf","pdf","doc","docx","xls","xlsx","ppt","pptx","zip","7z","rar","gz","tar","png","jpg","jpeg","gif","txt"]);
-    if (/^[a-z\d.-]+$/i.test(value) && value.includes(".") && !knownFileExtension.has(value.split(".").pop()!.toLowerCase())) return normalizeIOC(value, "domain");
+    // Suffixes that are both a file extension and a top-level domain
+  // ("com", "zip", "sh", "py"): a bare "example.com" is far more
+  // likely to be a domain than a DOS executable, so try the domain first.
+  if (/^[a-z\d.-]+$/i.test(value) && value.includes(".") && (!knownFileExtension.has(value.split(".").pop()!.toLowerCase()) || ["com", "zip", "sh", "py"].includes(value.split(".").pop()!.toLowerCase()))) return normalizeIOC(value, "domain");
     return normalizeIOC(value, "filename");
   }
   if (hashes[type]) {

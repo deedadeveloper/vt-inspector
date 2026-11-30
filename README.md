@@ -27,10 +27,10 @@ The Python backend provides the scanning and intelligence services. The React ap
 ### Backend
 
 ```bash
-python -m venv .venv
+python3 -m venv .venv
 source .venv/bin/activate
 pip install -e ".[dev]"
-uvicorn apps.api.main:app --reload
+uvicorn apps.api.main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
 API documentation during development: http://localhost:8000/docs
@@ -44,6 +44,32 @@ npm run dev
 ```
 
 For local Python API development, set `VITE_API_URL=http://localhost:8000` in the dashboard environment. The deployed Cloudflare dashboard uses the same-origin `/api/v1` API by default.
+
+### Local API authentication (optional)
+
+The local API binds to `127.0.0.1` only. To also require a token, set the
+same value in both environments before starting the backend and dashboard:
+
+```bash
+export VT_INSPECTOR_API_TOKEN="a-long-random-token"
+export VITE_API_TOKEN="$VT_INSPECTOR_API_TOKEN"
+```
+
+With no token set, the API accepts unauthenticated requests from the local
+machine only. Never set `VITE_API_TOKEN` for the deployed Cloudflare
+dashboard: it is served by the Worker, which uses Cloudflare Access JWT
+validation instead (see `cloudflare/README.md`).
+
+### Docker
+
+```bash
+docker build -f deployment/Dockerfile -t vt-inspector .
+docker run --network host vt-inspector
+```
+
+The image listens on `127.0.0.1:8000` inside the container, so a published
+port (`-p 8000:8000`) cannot reach it; use host networking on Linux or run
+the API on the host for local development.
 
 ## Cloudflare deployment
 

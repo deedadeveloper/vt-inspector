@@ -1,7 +1,9 @@
+import logging
 import os
+import secrets
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -16,6 +18,31 @@ app = FastAPI(
 )
 
 store = IOCStore()
+
+logger = logging.getLogger(__name__)
+
+# Optional bearer token for the local API. When VT_INSPECTOR_API_TOKEN is
+# set, every route except /health requires
+# `Authorization: Bearer <token>`. When it is unset, the API accepts
+# unauthenticated requests, so only run it bound to 127.0.0.1.
+API_TOKEN = os.environ.get("VT_INSPECTOR_API_TOKEN")
+if not API_TOKEN:
+    logger.warning(
+        "VT_INSPECTOR_API_TOKEN is not set; the local API accepts "
+        "unauthenticated requests. Bind it to 127.0.0.1 and set a token "
+        "before sharing this machine."
+    )
+
+
+def require_api_token(request: Request) -> None:
+    """Require a bearer token when VT_INSPECTOR_API_TOKEN is configured."""
+    if not API_TOKEN:
+        return
+    authorization = request.headers.get("Authorization", "")
+    if not authorization.startswith("Bearer ") or not secrets.compare_digest(
+        authorization[len("Bearer "):], API_TOKEN
+    ):
+        raise HTTPException(401, "Unauthorized")
 
 cors_origins = [
     origin.strip()
@@ -55,12 +82,12 @@ def health():
     }
 
 
-@app.get("/stats")
+@app.get("/stats", dependencies=[Depends(require_api_token)])
 def stats():
     return {"ioc_count": store.count()}
 
 
-@app.get("/iocs")
+@app.get("/iocs", dependencies=[Depends(require_api_token)])
 def list_iocs(
     limit: int = 500,
     offset: int = 0,
@@ -74,7 +101,7 @@ def list_iocs(
     return store.list(limit=limit, offset=offset, kind=type, search=search)
 
 
-@app.post("/iocs", status_code=201)
+@app.post("/iocs", status_code=201, dependencies=[Depends(require_api_token)])
 def add_ioc(item: IOCInput):
     try:
         inserted = store.add(
@@ -88,13 +115,13 @@ def add_ioc(item: IOCInput):
         raise HTTPException(422, str(exc)) from exc
 
 
-@app.post("/iocs/import", status_code=201)
+@app.post("/iocs/import", status_code=201, dependencies=[Depends(require_api_token)])
 def import_iocs(payload: IOCImportInput):
     result = store.bulk_add([item.model_dump() for item in payload.items])
     return {**result, "ioc_count": store.count()}
 
 
-@app.delete("/iocs/{ioc_id}")
+@app.delete("/iocs/{ioc_id}", dependencies=[Depends(require_api_token)])
 def delete_ioc(ioc_id: int):
     if ioc_id < 1:
         raise HTTPException(422, "IOC ID must be positive")
@@ -104,7 +131,7 @@ def delete_ioc(ioc_id: int):
     return {"deleted": True, "ioc_count": store.count()}
 
 
-@app.get("/iocs/lookup")
+@app.get("/iocs/lookup", dependencies=[Depends(require_api_token)])
 def lookup_ioc(value: str, type: str = "auto"):
     try:
         normalized_kind, normalized_value = normalize_ioc(value, type)
@@ -114,7 +141,7 @@ def lookup_ioc(value: str, type: str = "auto"):
         raise HTTPException(422, str(exc)) from exc
 
 
-@app.get("/iocs/match/{kind}/{indicator:path}")
+@app.get("/iocs/match/{kind}/{indicator:path}", dependencies=[Depends(require_api_token)])
 def match_ioc(kind: str, indicator: str):
     try:
         normalized_kind, value = normalize_ioc(indicator, kind)
@@ -124,7 +151,7 @@ def match_ioc(kind: str, indicator: str):
         raise HTTPException(422, str(exc)) from exc
 
 
-@app.post("/intelligence/virustotal")
+@app.post("/intelligence/virustotal", dependencies=[Depends(require_api_token)])
 async def virustotal_lookup(payload: dict):
     # This is deliberately explicit: indicators are sent to VirusTotal only
     # when a user requests enrichment.
@@ -149,6 +176,6 @@ async def virustotal_lookup(payload: dict):
         raise HTTPException(422, str(exc)) from exc
 
 
-@app.get("/virustotal/{kind}")
+@app.get("/virustotal/{kind}", dependencies=[Depends(require_api_token)])
 async def legacy_virustotal_lookup(kind: str, indicator: str):
     return await virustotal_lookup({"type": kind, "indicator": indicator})
