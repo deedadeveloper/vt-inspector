@@ -100,8 +100,9 @@ function normalizeIOC(raw: string, requestedType = "auto"): { type: string; valu
   const hashes: Record<string, RegExp> = {
     md5: /^[a-f\d]{32}$/i, sha1: /^[a-f\d]{40}$/i, sha256: /^[a-f\d]{64}$/i
   };
-  if (type === "auto") {
+  if (type === "auto" || type === "hash") {
     for (const name of Object.keys(hashes)) if (hashes[name].test(value)) return { type: name, value: value.toLowerCase() };
+    if (type === "hash") throw new BadRequest("Invalid MD5, SHA-1, or SHA-256 hash");
     if (/^https?:\/\//i.test(value)) return normalizeIOC(value, "url");
     if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) return normalizeIOC(value, "email");
     if (/^[\d.]+$/.test(value) || value.includes(":")) return normalizeIOC(value, "ip");
@@ -277,6 +278,12 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
       return json({ imported: statements.length }, 201, cors);
     }
 
+    if (path === "/iocs/lookup" && request.method === "GET") {
+      const normalized = normalizeIOC(url.searchParams.get("value") ?? "", url.searchParams.get("type") ?? "auto");
+      const row = await env.DB.prepare("SELECT * FROM iocs WHERE type=? AND value=?").bind(normalized.type, normalized.value).first();
+      return json({ matched: Boolean(row), ioc: row }, 200, cors);
+    }
+
     const iocMatch = path.match(/^\/iocs\/(\d+)$/);
     if (iocMatch && request.method === "DELETE") {
       await env.DB.prepare("DELETE FROM iocs WHERE id=?").bind(Number(iocMatch[1])).run();
@@ -371,7 +378,8 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
     return json({ error: "Not found" }, 404, cors);
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unexpected server error";
-    return json({ error: message }, 400, cors);
+    const status = error instanceof BadRequest || error instanceof SyntaxError ? 400 : 500;
+    return json({ error: status === 500 ? "Internal server error" : message }, status, cors);
   }
 }
 
