@@ -1,0 +1,48 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "vt-inspector",
+  "main": "cloudflare/src/index.ts",
+  "compatibility_date": "2026-11-29",
+  "assets": {
+    "directory": "./apps/dashboard/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application"
+  },
+  "observability": {
+    "enabled": true
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "vt-inspector",
+      "database_id": "REPLACE_WITH_D1_DATABASE_ID",
+      "migrations_dir": "cloudflare/migrations"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "FILES",
+      "bucket_name": "vt-inspector-files"
+    }
+  ],
+  "queues": {
+    "producers": [
+      {
+        "binding": "SCAN_QUEUE",
+        "queue": "vt-inspector-scans"
+      }
+    ],
+    "consumers": [
+      {
+        "queue": "vt-inspector-scans",
+        "max_batch_size": 5,
+        "max_batch_timeout": 5,
+        "max_retries": 3
+      }
+    ]
+  },
+  "vars": {
+    "MAX_UPLOAD_BYTES": "20971520",
+    "ALLOWED_ORIGIN": "*"
+  }
+}
