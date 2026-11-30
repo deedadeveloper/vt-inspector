@@ -118,6 +118,7 @@ function normalizeIOC(raw: string, requestedType = "auto"): { type: string; valu
     let parsed: URL;
     try { parsed = new URL(value); } catch { throw new BadRequest("Invalid URL"); }
     if (!["http:", "https:"].includes(parsed.protocol) || !parsed.hostname || parsed.username || parsed.password) throw new BadRequest("Only credential-free HTTP and HTTPS URLs are supported");
+    parsed.hash = "";
     return { type, value: parsed.toString() };
   }
   if (type === "domain") {
@@ -257,6 +258,7 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
 
     if (path === "/iocs" && request.method === "POST") {
       const body = await request.json() as Record<string, unknown>;
+      if (!body || typeof body !== "object" || Array.isArray(body)) throw new BadRequest("IOC request must be a JSON object");
       const normalized = normalizeIOC(String(body.value ?? ""), String(body.type ?? "auto"));
       const source = String(body.source ?? "manual").slice(0, 200);
       const severity = String(body.severity ?? "unknown").toLowerCase();
@@ -271,7 +273,7 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
 
     if (path === "/iocs/import" && request.method === "POST") {
       const body = await request.json() as { items?: Array<Record<string, unknown>> };
-      if (!Array.isArray(body.items) || body.items.length < 1 || body.items.length > 1000 || body.items.some(item => !item || typeof item !== "object")) throw new BadRequest("Import requires 1-1000 IOC objects");
+      if (!body || typeof body !== "object" || Array.isArray(body) || !Array.isArray(body.items) || body.items.length < 1 || body.items.length > 1000 || body.items.some(item => !item || typeof item !== "object")) throw new BadRequest("Import requires 1-1000 IOC objects");
       const statements = body.items.map(item => {
         const normalized = normalizeIOC(String(item.value ?? ""), String(item.type ?? "auto"));
         const severity = String(item.severity ?? "unknown").toLowerCase();
@@ -357,6 +359,7 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
     if (path === "/intelligence/virustotal" && request.method === "POST") {
       if (!env.VT_API_KEY) return json({ error: "VirusTotal integration is not configured" }, 503, cors);
       const body = await request.json() as { type?: string; indicator?: string };
+      if (!body || typeof body !== "object" || Array.isArray(body)) throw new BadRequest("VirusTotal lookup requires a JSON object");
       const kind = String(body.type ?? "");
       const indicator = String(body.indicator ?? "").trim();
       if (!indicator || !["hash","sha256","sha1","md5","url","ip","domain"].includes(kind)) throw new BadRequest("Supported lookup types: hash, sha256, sha1, md5, url, ip, domain");
