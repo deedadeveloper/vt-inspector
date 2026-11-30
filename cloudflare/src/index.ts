@@ -322,7 +322,8 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
         await env.SCAN_QUEUE.send({ scanId, objectKey });
       } catch (error) {
         await env.FILES.delete(objectKey);
-        await env.DB.prepare("UPDATE scans SET status='failed',error_message=? WHERE id=?").bind("Unable to queue scan", scanId).run().catch(() => undefined);
+        await env.DB.prepare("UPDATE scans SET status='failed',verdict='error',error_message=?,completed_at=CURRENT_TIMESTAMP WHERE id=?").bind("Unable to queue scan", scanId).run();
+        await env.DB.prepare("INSERT INTO audit_events (event_type,resource_type,resource_id,details_json) VALUES (?,?,?,?)").bind("scan.queue_failed","scan",scanId,JSON.stringify({ reason: "queue dispatch failed" })).run();
         throw error;
       }
       return json({ scan_id: scanId, filename: safeName, size_bytes: file.size, status: "queued" }, 202, cors);
