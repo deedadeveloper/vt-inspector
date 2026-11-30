@@ -378,7 +378,7 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
           errors.push({ index, error: error instanceof Error ? error.message : "Invalid IOC" });
         }
       }
-      if (statements.length) await env.DB.batch(statements);
+      for (let start = 0; start < statements.length; start += 100) await env.DB.batch(statements.slice(start, start + 100));
       await env.DB.prepare("INSERT INTO audit_events (event_type,resource_type,resource_id,details_json) VALUES (?,?,?,?)")
         .bind("ioc.imported","ioc",null,JSON.stringify({ accepted: statements.length, rejected: errors.length })).run();
       return json({ imported: statements.length, rejected: errors.length, errors }, 201, cors);
