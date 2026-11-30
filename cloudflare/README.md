@@ -22,7 +22,7 @@ All routes below are under `/api/v1`. Except health, requests require a valid Cl
 | GET | `/stats` | Dashboard counters |\n| GET | `/audit` | Recent IOC and scan audit events |
 | GET | `/iocs` | List/filter indicators |\n| GET | `/iocs/lookup` | Match a normalized indicator |
 | POST | `/iocs` | Add or update one indicator |
-| POST | `/iocs/import` | Import 1–1000 JSON indicators |
+| POST | `/iocs/import` | Import 1–1000 indicators from JSON, STIX JSON, CSV, or text (multipart `file` or JSON body) |
 | DELETE | `/iocs/:id` | Delete an indicator |
 | POST | `/scans` | Upload a file as multipart field `file` and enqueue analysis |
 | GET | `/scans` | Recent scan history |
@@ -63,7 +63,7 @@ The build command compiles the existing React dashboard into `apps/dashboard/dis
 
 ## Upload and privacy controls
 
-- Maximum upload defaults to 20 MiB and is configurable with `MAX_UPLOAD_BYTES`.
+- Scan uploads default to a 20 MiB maximum and are configurable with `MAX_UPLOAD_BYTES`. IOC feed files are limited to 5 MiB.
 - Uploads are stored in a private R2 bucket; there is no public object URL.
 - Uploaded bytes are processed by the scan queue and are not forwarded to VirusTotal.
 - VirusTotal lookups are explicit and may disclose the queried indicator to VirusTotal.
