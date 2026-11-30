@@ -15,7 +15,7 @@
     {
       "binding": "DB",
       "database_name": "vt-inspector",
-      "database_id": "REPLACE_WITH_D1_DATABASE_ID",
+      "database_id": "00000000-0000-0000-0000-000000000000",
       "migrations_dir": "cloudflare/migrations"
     }
   ],
@@ -37,7 +37,8 @@
         "queue": "vt-inspector-scans",
         "max_batch_size": 5,
         "max_batch_timeout": 5,
-        "max_retries": 3
+        "max_retries": 3,
+        "dead_letter_queue": "vt-inspector-scan-dead-letter"
       }
     ]
   },
