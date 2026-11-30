@@ -27,6 +27,9 @@ class VirusTotalClient:
     async def lookup(self, kind, indicator):
         endpoints = {
             "hash": f"files/{indicator}",
+            "md5": f"files/{indicator}",
+            "sha1": f"files/{indicator}",
+            "sha256": f"files/{indicator}",
             "url": f"urls/{self.url_id(indicator)}",
             "ip": f"ip_addresses/{indicator}",
             "domain": f"domains/{indicator}"
