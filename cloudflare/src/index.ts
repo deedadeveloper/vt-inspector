@@ -321,7 +321,7 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
         ]);
         await env.SCAN_QUEUE.send({ scanId, objectKey });
       } catch (error) {
-        await env.FILES.delete(objectKey);
+        await env.FILES.delete(objectKey).catch(cleanupError => console.error("Failed to remove unqueued scan object", cleanupError));
         await env.DB.prepare("UPDATE scans SET status='failed',verdict='error',error_message=?,completed_at=CURRENT_TIMESTAMP WHERE id=?").bind("Unable to queue scan", scanId).run();
         await env.DB.prepare("INSERT INTO audit_events (event_type,resource_type,resource_id,details_json) VALUES (?,?,?,?)").bind("scan.queue_failed","scan",scanId,JSON.stringify({ reason: "queue dispatch failed" })).run();
         throw error;
@@ -427,7 +427,7 @@ async function processScan(message: ScanMessage, env: Env): Promise<void> {
     env.DB.prepare("UPDATE scans SET status='completed',verdict=?,severity=?,completed_at=CURRENT_TIMESTAMP,error_message=NULL WHERE id=?")
       .bind(verdict, severity, message.scanId)
   ]);
-  await env.FILES.delete(message.objectKey).catch(() => undefined);
+  await env.FILES.delete(message.objectKey).catch(error => console.error("Scan completed but uploaded object cleanup failed", message.scanId, error));
 }
 
 export default {
