@@ -19,8 +19,8 @@ All routes below are under `/api/v1`. Except health, requests require a valid Cl
 | Method | Route | Purpose |
 |---|---|---|
 | GET | `/health` | Public service health and IOC count |
-| GET | `/stats` | Dashboard counters |
-| GET | `/iocs` | List/filter indicators |
+| GET | `/stats` | Dashboard counters |\n| GET | `/audit` | Recent IOC and scan audit events |
+| GET | `/iocs` | List/filter indicators |\n| GET | `/iocs/lookup` | Match a normalized indicator |
 | POST | `/iocs` | Add or update one indicator |
 | POST | `/iocs/import` | Import 1–1000 JSON indicators |
 | DELETE | `/iocs/:id` | Delete an indicator |
@@ -31,7 +31,7 @@ All routes below are under `/api/v1`. Except health, requests require a valid Cl
 | DELETE | `/scans/:id` | Delete scan metadata and its private uploaded object |
 | POST | `/intelligence/virustotal` | Explicit VirusTotal lookup |
 
-Cloud scans calculate SHA-1 and SHA-256, identify common file signatures, estimate Shannon entropy, flag extension/signature mismatches, and match hashes plus filename indicators against D1. MD5 indicators remain importable and are matched by the local Python engine; the Workers Web Crypto runtime does not expose MD5 as a supported digest algorithm.
+Cloud scans calculate SHA-1 and SHA-256, identify common file signatures, estimate Shannon entropy, flag extension/signature mismatches, and match hashes plus filename indicators against D1. Uploaded objects are deleted from R2 after successful analysis; only scan metadata and results remain. MD5 indicators remain importable and are matched by the local Python engine; the Workers Web Crypto runtime does not expose MD5 as a supported digest algorithm.
 
 A result of `no_match` means no match in this application's current IOC database. It is not a clean bill of health and must not be presented as proof that a file is safe.
 
