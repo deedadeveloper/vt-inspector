@@ -115,8 +115,9 @@ function normalizeIOC(raw: string, requestedType = "auto"): { type: string; valu
     return { type, value: value.toLowerCase() };
   }
   if (type === "url") {
-    const parsed = new URL(value);
-    if (!["http:", "https:"].includes(parsed.protocol)) throw new BadRequest("Only HTTP and HTTPS URLs are supported");
+    let parsed: URL;
+    try { parsed = new URL(value); } catch { throw new BadRequest("Invalid URL"); }
+    if (!["http:", "https:"].includes(parsed.protocol) || !parsed.hostname || parsed.username || parsed.password) throw new BadRequest("Only credential-free HTTP and HTTPS URLs are supported");
     return { type, value: parsed.toString() };
   }
   if (type === "domain") {
